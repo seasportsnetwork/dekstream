@@ -178,7 +178,7 @@ fun BentoCard(
         modifier
             .then(if (DS.Light) Modifier.shadow(6.dp, shape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)) else Modifier)
             .focusRing(shape, 1.025f)
-            .then(if (onFocused != null) Modifier.onFocusGained(onFocused) else Modifier)
+            .then(if (onFocused != null || image != null) Modifier.onFocusGained { if (image != null) Ambient.image = image; onFocused?.invoke() } else Modifier)
             .clip(shape)
             .background(if (image != null) Color(0xFF111111) else DS.Card)
             .border(1.dp, DS.Line, shape)

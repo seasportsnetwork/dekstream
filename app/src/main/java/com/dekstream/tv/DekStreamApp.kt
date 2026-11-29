@@ -159,6 +159,7 @@ class DekStreamApp : Application() {
         Appearance.guideBgIdx = s.guideBgIdx
         Appearance.panelAlpha = s.panelAlpha
         Appearance.sidebarMode = s.sidebarMode
+        Appearance.glass = s.glass
     }
 
     /** Switch the current profile to another playlist. */

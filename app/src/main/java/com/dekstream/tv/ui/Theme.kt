@@ -64,6 +64,8 @@ object Appearance {
     var panelAlpha by mutableFloatStateOf(1f)
     /** Wide screens, side menu: 0 always open, 1 icons only, 2 auto-hide. */
     var sidebarMode by mutableIntStateOf(0)
+    /** Glass look: art behind everything, frosted floating menu, see-through cards. */
+    var glass by mutableStateOf(true)
     val sidebarModes = listOf("Always open", "Icons only", "Auto-hide")
     var sidebarCollapsed: Boolean
         get() = sidebarMode == 1
@@ -86,7 +88,7 @@ object DS {
     /** Hairline borders on cards and the sidebar. */
     val Line: Color get() = if (Light) Color(0x14000000) else Color(0x14FFFFFF)
     /** Raised card (bento tiles, sidebar items). */
-    val Card: Color get() = if (Light) Color.White else Appearance.palette.surface.copy(alpha = Appearance.panelAlpha)
+    val Card: Color get() = if (Light) Color.White else if (Appearance.glass) Color.White.copy(alpha = 0.07f + (Appearance.panelAlpha - 0.55f) * 0.1f) else Appearance.palette.surface.copy(alpha = Appearance.panelAlpha)
     val Live = Color(0xFFFF3B30)
     val Focus: Color get() = if (Appearance.selectionIdx == 1) Appearance.accent else if (Light) Color(0xFF15171C) else Color.White
     /** Inverted pill (focused nav item, primary buttons). */

@@ -254,6 +254,14 @@ fun AppearanceScreen(state: AppState) {
             }
         }
 
+        SectionLabel("STYLE")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CategoryChip("Glass", Appearance.glass) { Appearance.glass = true; st.glass = true }
+            CategoryChip("Flat", !Appearance.glass) { Appearance.glass = false; st.glass = false }
+        }
+        Text("Glass puts the art of what you're on behind everything, with a frosted floating menu. Dark backgrounds only.",
+            color = DS.TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+
         SectionLabel("SELECTION STYLE (REMOTE)")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Appearance.selections.forEachIndexed { i, name ->

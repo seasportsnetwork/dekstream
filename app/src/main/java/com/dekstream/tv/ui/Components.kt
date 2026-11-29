@@ -120,6 +120,7 @@ fun PosterCard(
                 .fillMaxWidth()
                 .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
                 .focusRing(shape)
+                .then(if (image != null) Modifier.onFocusGained { Ambient.image = image } else Modifier)
                 .clip(shape)
                 .background(DS.Surface2)
                 .tvClickable(onClick = onClick, onLongClick = onLongClick),

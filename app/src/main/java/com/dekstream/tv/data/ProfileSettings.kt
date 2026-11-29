@@ -36,6 +36,10 @@ class ProfileSettings(context: Context, val profileId: String) {
         get() = pp.getInt("sidebarMode", 0)
         set(v) = pp.edit().putInt("sidebarMode", v).apply()
 
+    var glass: Boolean
+        get() = pp.getBoolean("glass", true)
+        set(v) = pp.edit().putBoolean("glass", v).apply()
+
     // ---- Content ----
     var showAdult: Boolean
         get() = pp.getBoolean("showAdult", false)

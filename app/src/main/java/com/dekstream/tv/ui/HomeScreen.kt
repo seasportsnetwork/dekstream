@@ -192,6 +192,11 @@ fun HomeScreen(state: AppState) {
     val favChannels = favIds.distinct().mapNotNull { byId[it] }
     val lastChannel = recentIds.firstNotNullOfOrNull { byId[it] }
     val cont = if (showMovies || showSeries) progress.values.sortedByDescending { it.updatedAt } else emptyList()
+    // Glass backdrop: start Home on the first thing worth watching until something gets focus.
+    LaunchedEffect(cont.firstOrNull()?.poster, topMovies?.items?.firstOrNull()?.poster, topSeries?.items?.firstOrNull()?.cover) {
+        if (Ambient.image == null) Ambient.image = cont.firstOrNull()?.poster
+            ?: topMovies?.items?.firstOrNull()?.poster ?: topSeries?.items?.firstOrNull()?.cover
+    }
     val myList by app.prefs.myList.collectAsState()
     val librarySort by app.prefs.librarySort.collectAsState()
     // Long-press menus for posters and Continue watching cards.
@@ -229,7 +234,7 @@ fun HomeScreen(state: AppState) {
     }
     val playLive: (Channel, List<Channel>) -> Unit = { c, list -> app.prefs.markChannelWatched(c.streamId); state.play(repo.liveRequest(c), list) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(DS.Bg)) {
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (Ambient.on) Modifier else Modifier.background(DS.Bg))) {
         val wide = maxWidth >= 720.dp
         val pad = if (wide) 32.dp else 18.dp
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -806,13 +811,14 @@ private fun RankedTile(rank: Int, rawTitle: String, image: String?, progress: Fl
                 lineHeight = 150.sp,
             )
             Box(Modifier.align(Alignment.BottomStart).width(numW + 10.dp), contentAlignment = Alignment.BottomCenter) {
-                Text("$rank", style = numStyle, color = DS.Bg, maxLines = 1, softWrap = false)
+                Text("$rank", style = numStyle, color = if (Ambient.on) Color.Black.copy(alpha = 0.35f) else DS.Bg, maxLines = 1, softWrap = false)
                 Text("$rank", style = numStyle.copy(drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 7f)),
                     color = DS.TextDim.copy(alpha = 0.85f), maxLines = 1, softWrap = false)
             }
             Box(
                 Modifier.align(Alignment.BottomEnd).width(posterW).height(posterH)
-                    .focusRing(shape, 1.06f).clip(shape).background(DS.Surface2).tvClickable(onClick = onClick, onLongClick = onLongClick),
+                    .focusRing(shape, 1.06f).then(if (image != null) Modifier.onFocusGained { Ambient.image = image } else Modifier)
+                    .clip(shape).background(DS.Surface2).tvClickable(onClick = onClick, onLongClick = onLongClick),
             ) {
                 if (image != null) AsyncImage(image, title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 else Text(title, color = DS.TextDim, fontSize = 13.sp, maxLines = 4, modifier = Modifier.align(Alignment.Center).padding(8.dp))
@@ -842,7 +848,7 @@ private fun WideCard(
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.width(width).onFocusChanged { if (it.hasFocus) onFocused() }) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusRing(shape, 1.05f).clip(shape).background(DS.Surface2)
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusRing(shape, 1.05f).then(if (image != null) Modifier.onFocusGained { Ambient.image = image } else Modifier).clip(shape).background(DS.Surface2)
                 .tvClickable(onClick = onClick, onLongClick = onLongClick),
         ) {
             if (image != null) {

@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.sp
  */
 @Composable
 fun Shell(state: AppState) {
+  Box(Modifier.fillMaxSize()) {
+    AmbientBackground()
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val wide = maxWidth >= 720.dp
         if (wide) {
@@ -93,6 +95,7 @@ fun Shell(state: AppState) {
             }
         }
     }
+  }
 }
 
 /**
@@ -161,12 +164,14 @@ private fun AutoHideRail(state: AppState, open: Boolean, onClose: () -> Unit) {
             Modifier
                 .graphicsLayer { translationX = -(1f - progress.value) * RAIL_OPEN.toPx() }
                 .onFocusChanged { if (it.hasFocus) hadFocus = true else if (hadFocus) { hadFocus = false; onClose() } }
-                .width(RAIL_OPEN)
+                .width(RAIL_OPEN + if (Ambient.on) 28.dp else 0.dp)
                 .fillMaxHeight()
-                .background(if (DS.Light) Color(0xFFFAFAFB) else Appearance.palette.surface.copy(alpha = 0.98f))
+                .then(if (Ambient.on) Modifier.padding(14.dp).clip(GlassShape).background(Glass.Panel.copy(alpha = 0.9f)).border(1.dp, Glass.Edge, GlassShape)
+                      else Modifier.background(if (DS.Light) Color(0xFFFAFAFB) else Appearance.palette.surface.copy(alpha = 0.98f)))
                 .padding(horizontal = 12.dp, vertical = 14.dp),
         ) {
             Box(Modifier.padding(start = 6.dp, bottom = 12.dp).height(34.dp), contentAlignment = Alignment.CenterStart) { BrandMark(26.dp, nameSize = 18) }
+            if (Ambient.on) SidebarClock(Modifier.padding(start = 8.dp, bottom = 6.dp))
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 sidebarGroups.forEach { (label, tabs) ->
                     val shownTabs = tabs.filter { it in visible }
@@ -175,7 +180,7 @@ private fun AutoHideRail(state: AppState, open: Boolean, onClose: () -> Unit) {
                         modifier = Modifier.padding(start = 10.dp, top = 16.dp, bottom = 6.dp))
                     shownTabs.forEach { t ->
                         Box((if (t == state.tab || (state.tab !in visible && t == shownTabs.first())) Modifier.focusRequester(first) else Modifier).rightToPage()) {
-                            SidebarItem(t, state.tab == t, 1f) {
+                            SidebarItem(t, state.tab == t, 1f, menuFocused = true) {
                                 state.tab = t
                                 fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
                                 onClose()
@@ -231,13 +236,14 @@ private fun SideRail(state: AppState, overlay: Boolean = false) {
             Column(
                 Modifier
                     .onFocusChanged { railFocused = it.hasFocus }
-                    .width(width)
+                    .width(width + if (Ambient.on) 28.dp else 0.dp)
                     .fillMaxHeight()
-                    .background(
+                    .then(if (Ambient.on) Modifier.padding(14.dp).clip(GlassShape).background(Glass.Panel).border(1.dp, Glass.Edge, GlassShape)
+                          else Modifier.background(
                         if (DS.Light) Color(0xFFFAFAFB)
                         else if (overlay) Appearance.palette.surface.copy(alpha = 0.97f)
                         else Appearance.palette.surface.copy(alpha = 0.55f)
-                    )
+                    ))
                     .padding(horizontal = 12.dp, vertical = 14.dp),
             ) {
                 // Brand + collapse toggle
@@ -258,6 +264,7 @@ private fun SideRail(state: AppState, overlay: Boolean = false) {
                         }
                     }
                 }
+                if (Ambient.on && labels > 0.5f) SidebarClock(Modifier.graphicsLayer { alpha = (labels - 0.5f) * 2 }.padding(start = 8.dp, top = 2.dp, bottom = 4.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     sidebarGroups.forEach { (label, tabs) ->
                         val shown = tabs.filter { it in visible }
@@ -269,7 +276,7 @@ private fun SideRail(state: AppState, overlay: Boolean = false) {
                                 else Box(Modifier.padding(start = 14.dp, bottom = 12.dp).width(24.dp).height(1.dp).background(DS.Line))
                             }
                         }
-                        shown.forEach { t -> Box(Modifier.rightToPage()) { SidebarItem(t, state.tab == t, labels) { state.tab = t } } }
+                        shown.forEach { t -> Box(Modifier.rightToPage()) { SidebarItem(t, state.tab == t, labels, menuFocused = railFocused) { state.tab = t } } }
                     }
                 }
                 // Profile card at the bottom
@@ -295,15 +302,19 @@ private fun SideRail(state: AppState, overlay: Boolean = false) {
                     }
                 }
             }
-            Box(Modifier.fillMaxHeight().width(1.dp).background(DS.Line))
+            if (!Ambient.on) Box(Modifier.fillMaxHeight().width(1.dp).background(DS.Line))
         }
     }
 }
 
 @Composable
-private fun SidebarItem(t: Tab, selected: Boolean, labels: Float, onClick: () -> Unit) {
+private fun SidebarItem(t: Tab, selected: Boolean, labels: Float, menuFocused: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val glass = Ambient.on
+    val shape = if (glass) RoundedCornerShape(50) else RoundedCornerShape(10.dp)
+    // Glass: the current page is a white pill while you're on the page; in the menu the white pill follows focus
+    // and the current page keeps a faint one.
+    val solid = focused || (glass && selected && !menuFocused)
     // Same layout open or closed (icon never moves), so the slide stays smooth; the label just fades.
     Row(
         Modifier
@@ -314,7 +325,8 @@ private fun SidebarItem(t: Tab, selected: Boolean, labels: Float, onClick: () ->
             .clip(shape)
             .background(
                 when {
-                    focused -> DS.Invert
+                    solid -> DS.Invert
+                    glass && selected -> Color.White.copy(alpha = 0.14f)
                     selected -> if (DS.Light) Color(0xFFEDEDF0) else Appearance.palette.surface2
                     else -> Color.Transparent
                 }
@@ -325,13 +337,13 @@ private fun SidebarItem(t: Tab, selected: Boolean, labels: Float, onClick: () ->
     ) {
         Icon(
             t.icon, contentDescription = t.label,
-            tint = when { focused -> DS.OnInvert; selected -> DS.Accent; else -> DS.TextDim },
+            tint = when { solid -> DS.OnInvert; glass && selected -> Color.White; selected -> DS.Accent; else -> DS.TextDim },
             modifier = Modifier.size(20.dp),
         )
         if (labels > 0.01f) {
             Text(
                 t.label, fontSize = 14.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
-                color = when { focused -> DS.OnInvert; else -> DS.Text },
+                color = when { solid -> DS.OnInvert; else -> DS.Text },
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier.padding(start = 14.dp).graphicsLayer { alpha = labels },
             )
@@ -379,5 +391,21 @@ fun visibleTabs(): List<Tab> {
             Tab.Settings -> true
             else -> true
         }
+    }
+}
+
+private val GlassShape = RoundedCornerShape(28.dp)
+
+/** Big clock at the top of the glass menu. */
+@Composable
+private fun SidebarClock(modifier: Modifier = Modifier) {
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
+        while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(15_000) }
+    }
+    val time = remember(now / 60_000) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(now)) }
+    val day = remember(now / 3_600_000) { java.text.SimpleDateFormat("EEE, MMM d", java.util.Locale.getDefault()).format(java.util.Date(now)) }
+    Column(modifier) {
+        Text(time, color = DS.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        Text(day, color = DS.TextDim, fontSize = 12.sp, maxLines = 1, softWrap = false)
     }
 }
