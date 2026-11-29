@@ -150,6 +150,7 @@ fun Modifier.focusRing(shape: Shape = RectangleShape, scale: Float = 1.05f): Mod
         }
         .onFocusChanged {
             if (focused != it.isFocused) focused = it.isFocused
+            if (it.isFocused) FocusMemory.lastItem = java.lang.ref.WeakReference(fr)
             if (it.isFocused && pos[2] == 1f) FocusMemory.last = FocusMemory.Spot(hash, pos[0], pos[1])
         }
         .graphicsLayer { val v = s.value; scaleX = v; scaleY = v }
@@ -206,6 +207,8 @@ fun Modifier.tvClickable(onClick: () -> Unit, onLongClick: (() -> Unit)? = null)
 object FocusMemory {
     data class Spot(val hash: Int, val x: Float, val y: Float)
     var last: Spot? = null
+    /** The last focused item on the page (side-menu items don't set it), so Right from the menu can return there. */
+    var lastItem: java.lang.ref.WeakReference<androidx.compose.ui.focus.FocusRequester>? = null
     var restore by mutableStateOf<Spot?>(null)
     private val saved = HashMap<Int, Spot>()
     fun leaving(depth: Int) { last?.let { saved[depth] = it } }

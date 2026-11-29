@@ -41,8 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.key
@@ -67,7 +65,6 @@ import androidx.compose.ui.unit.sp
 fun Shell(state: AppState) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val wide = maxWidth >= 720.dp
-        val pageFocus = remember { FocusRequester() }
         if (wide) {
             if (Appearance.sidebarMode == 2) {
                 // Auto-hide: the page uses the whole screen. Left at the page's left edge (or a tap on the
@@ -75,7 +72,7 @@ fun Shell(state: AppState) {
                 var railOpen by remember { mutableStateOf(false) }
                 val fm = androidx.compose.ui.platform.LocalFocusManager.current
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().pageFocus(pageFocus).onKeyEvent { e ->
+                    Box(Modifier.fillMaxSize().onKeyEvent { e ->
                         if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
                             if (!fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Left)) railOpen = true
                             true
@@ -83,11 +80,11 @@ fun Shell(state: AppState) {
                     }) { TabContent(state) }
                     Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(14.dp)
                         .pointerInput(Unit) { detectTapGestures { railOpen = true } })
-                    AutoHideRail(state, railOpen, pageFocus, onClose = { railOpen = false })
+                    AutoHideRail(state, railOpen, onClose = { railOpen = false })
                 }
             } else Row(Modifier.fillMaxSize()) {
-                SideRail(state, pageFocus)
-                Box(Modifier.weight(1f).fillMaxHeight().pageFocus(pageFocus)) { TabContent(state) }
+                SideRail(state)
+                Box(Modifier.weight(1f).fillMaxHeight()) { TabContent(state) }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -98,16 +95,20 @@ fun Shell(state: AppState) {
     }
 }
 
-/** The page area: remembers its last focused item, so Right from the side menu returns exactly there. */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun Modifier.pageFocus(fr: FocusRequester): Modifier =
-    this.focusRequester(fr).focusRestorer().focusGroup()
-
-/** Right from the side menu goes back into the page. */
-private fun Modifier.rightToPage(page: FocusRequester): Modifier = this.onPreviewKeyEvent { e ->
-    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) {
-        runCatching { page.requestFocus() }.isSuccess
-    } else false
+/**
+ * Right from the side menu goes back to the item you left on the page (remembered by focusRing). If that item
+ * is gone (scrolled away or a different tab), normal focus movement to the right takes over.
+ */
+@Composable
+private fun Modifier.rightToPage(): Modifier {
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    return this.onPreviewKeyEvent { e ->
+        if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) {
+            val back = FocusMemory.lastItem?.get()?.let { fr -> runCatching { fr.requestFocus() }.isSuccess } == true
+            if (!back) fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+            true
+        } else false
+    }
 }
 
 @Composable
@@ -141,7 +142,7 @@ private val RAIL_SLIM = 76.dp
 
 /** Auto-hide menu: off screen until opened, then slides in over the page (only moved and faded, never re-laid out). */
 @Composable
-private fun AutoHideRail(state: AppState, open: Boolean, page: FocusRequester, onClose: () -> Unit) {
+private fun AutoHideRail(state: AppState, open: Boolean, onClose: () -> Unit) {
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     val progress = androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f,
         androidx.compose.animation.core.tween(if (open) 240 else 200, easing = ease), label = "rail")
@@ -173,7 +174,7 @@ private fun AutoHideRail(state: AppState, open: Boolean, page: FocusRequester, o
                     if (label != null) Text(label, color = DS.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(start = 10.dp, top = 16.dp, bottom = 6.dp))
                     shownTabs.forEach { t ->
-                        Box((if (t == state.tab || (state.tab !in visible && t == shownTabs.first())) Modifier.focusRequester(first) else Modifier).rightToPage(page)) {
+                        Box((if (t == state.tab || (state.tab !in visible && t == shownTabs.first())) Modifier.focusRequester(first) else Modifier).rightToPage()) {
                             SidebarItem(t, state.tab == t, 1f) {
                                 state.tab = t
                                 fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
@@ -206,7 +207,7 @@ private fun AutoHideRail(state: AppState, open: Boolean, page: FocusRequester, o
 private val RAIL_OPEN = 228.dp
 
 @Composable
-private fun SideRail(state: AppState, page: FocusRequester, overlay: Boolean = false) {
+private fun SideRail(state: AppState, overlay: Boolean = false) {
     var railFocused by remember { mutableStateOf(false) }
     val open = when (Appearance.sidebarMode) {
         1 -> false
@@ -268,7 +269,7 @@ private fun SideRail(state: AppState, page: FocusRequester, overlay: Boolean = f
                                 else Box(Modifier.padding(start = 14.dp, bottom = 12.dp).width(24.dp).height(1.dp).background(DS.Line))
                             }
                         }
-                        shown.forEach { t -> Box(Modifier.rightToPage(page)) { SidebarItem(t, state.tab == t, labels) { state.tab = t } } }
+                        shown.forEach { t -> Box(Modifier.rightToPage()) { SidebarItem(t, state.tab == t, labels) { state.tab = t } } }
                     }
                 }
                 // Profile card at the bottom

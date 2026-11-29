@@ -319,9 +319,13 @@ object Stremio {
         val key = tmdbKey(c)
         if (key.isNotBlank()) {
             val t = if (type == "movie") "movie" else "tv"
-            val list = (1..3).flatMap { page ->
+            // This week's trending first, then TMDB's wider "popular" list, so a playlist that has only some of the
+            // trending titles still fills ten.
+            val urls = (1..5).map { "https://api.themoviedb.org/3/trending/$t/week?language=en-US&page=$it" } +
+                (1..5).map { "https://api.themoviedb.org/3/$t/popular?language=en-US&region=US&page=$it" }
+            val list = urls.flatMap { u ->
                 runCatching {
-                    val arr = getJson("https://api.themoviedb.org/3/trending/$t/week?language=en-US&page=$page&api_key=${enc(key)}", 6 * 3600_000L)
+                    val arr = getJson("$u&api_key=${enc(key)}", 6 * 3600_000L)
                         .optJSONArray("results") ?: return@runCatching emptyList()
                     (0 until arr.length()).map { i ->
                         val m = arr.getJSONObject(i)

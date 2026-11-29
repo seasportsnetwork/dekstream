@@ -37,6 +37,16 @@ for t in Live Favorites Guide Sports Movies Series Search Settings Home; do
   alive || { echo "App died on $t"; break; }
 done
 
+step "side menu: move through tabs with the remote and back into the page"
+start --es test_tab Home; sleep 8
+for downs in 2 4 6 8; do
+  key 21; sleep 1; key 21; sleep 1
+  for i in $(seq 1 $downs); do key 20; sleep 0.4; done
+  key 23; sleep 4
+  key 22; sleep 2; key 20; sleep 1; key 22; sleep 1
+  shot "$(printf %02d $n)-menu-$downs"; n=$((n+1))
+done
+
 step "search: keyboard stays closed until OK"
 start --es test_tab Search; sleep 8
 key 22; sleep 3
