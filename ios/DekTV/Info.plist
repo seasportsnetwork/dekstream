@@ -35,7 +35,6 @@
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key><true/>
-		<key>NSAllowsArbitraryLoadsForMedia</key><true/>
 	</dict>
 	<key>NSCameraUsageDescription</key><string>Scan the QR code on your other DekTV device to copy its setup.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>DekTV connects to your other DekTV device on your Wi-Fi to copy its setup.</string>
