@@ -21,40 +21,48 @@ struct LiveView: View {
     }
 
     var body: some View {
+        let items = list
         NavigationStack {
             VStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        chip("Favorites", "__fav"); chip("Recent", "__recent"); chip("All", "__all")
-                        ForEach(catalog.liveCats) { c in chip(c.name, c.id) }
-                    }
-                    .padding(.horizontal).padding(.vertical, 8)
+                Picker("View", selection: $guideMode) {
+                    Text("Channels").tag(false)
+                    Text("Guide").tag(true)
                 }
-                if list.isEmpty {
+                .pickerStyle(.segmented)
+                .padding(.horizontal).padding(.top, 4)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            chip("Favorites", "__fav"); chip("Recent", "__recent"); chip("All", "__all")
+                            ForEach(catalog.liveCats) { c in chip(c.name, c.id) }
+                        }
+                        .padding(.horizontal).padding(.vertical, 10)
+                    }
+                    .onAppear { proxy.scrollTo(category, anchor: .center) }
+                }
+                if items.isEmpty {
                     if catalog.loading { ProgressView().padding(40) }
                     else if category == "__fav" && query.isEmpty {
                         EmptyState(icon: "heart", title: "No favorites yet", message: "Swipe left on a channel (or long-press it) to add it to favorites.")
                     } else { EmptyState(icon: "tv", title: "Nothing here", message: "Try another category.") }
                     Spacer()
                 } else if guideMode {
-                    GuideList(channels: list)
+                    GuideList(channels: items)
                 } else {
-                    List(list) { c in
-                        Button { router.play(catalog.liveRequest(c)) } label: { ChannelRow(channel: c) }
+                    List(items) { c in
+                        Button { router.play(catalog.liveRequest(c)) } label: { LiveChannelRow(channel: c) }
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                             .swipeActions { favButton(c) }
                             .contextMenu { favButton(c) }
                     }
                     .listStyle(.plain)
+                    .id(category)
                 }
             }
             .navigationTitle("Live TV")
             .glassBackdrop()
             .searchable(text: $query, prompt: "Channels and shows")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { guideMode.toggle() } label: { Image(systemName: guideMode ? "list.bullet" : "calendar") }
-                }
-            }
             .onAppear { if store.favorites.isEmpty && category == "__fav" { category = "__all" } }
         }
     }
@@ -67,12 +75,13 @@ struct LiveView: View {
     }
 
     private func chip(_ title: String, _ id: String) -> some View {
-        Button { category = id } label: {
-            Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 12).padding(.vertical, 7)
-                .background(category == id ? Color.primary : DS.card, in: Capsule())
+        Button { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { category = id } } label: {
+            Text(cleanTitle(title)).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 14).padding(.vertical, 8)
+                .background(category == id ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
                 .foregroundStyle(category == id ? Color(uiColor: .systemBackground) : .primary)
         }
         .buttonStyle(.plain)
+        .id(id)
     }
 }
 
@@ -91,11 +100,10 @@ struct GuideList: View {
                     Color.clear.frame(height: 28)
                     ForEach(channels) { c in
                         Button { router.play(catalog.liveRequest(c)) } label: {
-                            HStack(spacing: 8) {
-                                ChannelLogo(url: c.icon, size: 34)
-                                Text(c.name).font(.caption2.weight(.semibold)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .padding(.horizontal, 8).frame(width: 130, height: 58)
+                            LogoArt(url: c.icon, scale: 0.7)
+                                .frame(width: 96, height: 50)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(.horizontal, 8).frame(width: 112, height: 58)
                         }
                         .buttonStyle(.plain)
                         Divider()
@@ -135,12 +143,49 @@ struct GuideList: View {
                         Text(p.title).font(.caption.weight(.semibold)).lineLimit(1)
                         Text(p.start.timeText).font(.caption2).foregroundStyle(DS.dim)
                     }
-                    .padding(.horizontal, 8).frame(width: w, height: 50, alignment: .leading)
-                    .background(p.isNow ? DS.accent.opacity(0.22) : DS.card, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.horizontal, 10).frame(width: w, height: 50, alignment: .leading)
+                    .background(p.isNow ? AnyShapeStyle(DS.accent.opacity(0.28)) : AnyShapeStyle(.ultraThinMaterial), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .offset(x: x)
             }
         }
+    }
+}
+
+/// Channel row: logo, name, what's on with progress, and what's next.
+struct LiveChannelRow: View {
+    let channel: Channel
+    @EnvironmentObject var catalog: Catalog
+    @EnvironmentObject var store: AppStore
+    var body: some View {
+        let now = catalog.now(channel), next = catalog.next(channel)
+        HStack(spacing: 14) {
+            LogoArt(url: channel.icon, scale: 0.72)
+                .frame(width: 88, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(cleanTitle(channel.name)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if store.isFavorite(channel) { Image(systemName: "heart.fill").font(.caption2).foregroundStyle(DS.accent) }
+                    Spacer(minLength: 4)
+                    if channel.num > 0 { Text("\(channel.num)").font(.caption2.weight(.semibold)).foregroundStyle(DS.dim).monospacedDigit() }
+                }
+                if let p = now {
+                    Text(p.title).font(.footnote.weight(.medium)).lineLimit(1)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.primary.opacity(0.15))
+                            Capsule().fill(DS.accent).frame(width: g.size.width * p.progress)
+                        }
+                    }
+                    .frame(height: 3)
+                    if let n = next { Text("Next \(n.start.timeText) · \(n.title)").font(.caption2).foregroundStyle(DS.dim).lineLimit(1) }
+                } else {
+                    Text("Live now").font(.footnote).foregroundStyle(DS.dim)
+                }
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

@@ -45,6 +45,9 @@ struct SettingsView: View {
             } header: { SettingHeader("Playlists") } footer: { Text("Swipe a playlist to edit or delete it. The guide also refreshes by itself every few hours.") }
 
             Section {
+                NavigationLink { CustomizeHomeView() } label: {
+                    SettingRow(icon: "slider.horizontal.3", color: .orange, title: "Customize Home", subtitle: "Turn sections on or off and reorder them")
+                }
                 Toggle(isOn: $store.showMoviesOnHome) { SettingRow(icon: "house.fill", color: .orange, title: "Movies & series on Home") }
                 Button { pickLeagues = true } label: {
                     SettingRow(icon: "sportscourt.fill", color: .red, title: "Leagues",

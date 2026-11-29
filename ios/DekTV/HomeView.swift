@@ -21,6 +21,30 @@ struct HomeView: View {
     @State private var heroIndex = 0
     @State private var openFeature: Feature?
     @State private var showFeature = false
+    @State private var showCustomize = false
+
+    /// One Home section, in whatever order the user arranged them.
+    @ViewBuilder private func section(_ sec: HomeSection) -> some View {
+        switch sec {
+        case .quickLinks: quickLinks
+        case .featured: if store.showMoviesOnHome && !features.isEmpty { hero }
+        case .liveGame:
+            if let g = games.first(where: \.isLive) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(title: "Live now", subtitle: g.league.name)
+                    SpotlightCard(game: g).padding(.horizontal)
+                }
+            }
+        case .continueWatching: if !resumeList.isEmpty || !recentChannels.isEmpty { continueRow }
+        case .onNow: if !favChannels.isEmpty { favoritesRow }
+        case .comingUp: if !favChannels.isEmpty { guideRows }
+        case .scores: scoresCard
+        case .topSeries: if store.showMoviesOnHome && topSeries.1.count >= 3 { top10Series }
+        case .topMovies: if store.showMoviesOnHome && topMovies.1.count >= 3 { top10Movies }
+        case .library: if store.showMoviesOnHome && !store.library.isEmpty { libraryRow }
+        case .genres: if store.showMoviesOnHome { genresRow }
+        }
+    }
 
     /// Hero picks: the top series and movies in the playlist, alternating.
     private var features: [Feature] {
@@ -39,29 +63,21 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
-                    quickLinks.padding(.top, 14)
-                    if store.showMoviesOnHome && !features.isEmpty { hero.padding(.top, 18) }
-                    LazyVStack(alignment: .leading, spacing: 34) {
-                        if let g = games.first(where: \.isLive) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                SectionHeader(title: "Live now", subtitle: g.league.name)
-                                SpotlightCard(game: g).padding(.horizontal)
-                            }
+                    LazyVStack(alignment: .leading, spacing: 30) {
+                        ForEach(store.homeSections.filter { !store.homeHidden.contains($0.rawValue) }) { sec in
+                            section(sec)
                         }
-                        if !resumeList.isEmpty || !recentChannels.isEmpty { continueRow }
-                        if !favChannels.isEmpty { favoritesRow }
-                        if !favChannels.isEmpty { guideRows }
-                        scoresCard
-                        if store.showMoviesOnHome {
-                            if topSeries.1.count >= 3 { top10Series }
-                            if topMovies.1.count >= 3 { top10Movies }
-                            if !store.library.isEmpty { libraryRow }
-                            genresRow
+                        Button { showCustomize = true } label: {
+                            Label("Customize Home", systemImage: "slider.horizontal.3").font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 18).padding(.vertical, 11)
+                                .background(.ultraThinMaterial, in: Capsule())
                         }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
                         if catalog.loading { ProgressView().frame(maxWidth: .infinity).padding() }
                         if let e = catalog.error { Text(e).foregroundStyle(DS.live).padding(.horizontal) }
                     }
-                    .padding(.top, 30)
+                    .padding(.top, 16)
                     .padding(.bottom, 40)
                 }
             }
@@ -79,6 +95,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
             .sheet(isPresented: $pickLeagues) { NavigationStack { LeaguePicker() } }
+            .sheet(isPresented: $showCustomize) { NavigationStack { CustomizeHomeView() } }
             .task(id: store.homeLeagues) { await loadScores() }
             .task(id: store.active?.id) { await loadTop10() }
             .onAppear { if let f = features[safe: heroIndex] { Ambient.shared.show(f.poster) } }
@@ -784,4 +801,85 @@ struct HeroCard: View {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+// MARK: - Customize Home
+
+enum HomeSection: String, CaseIterable, Identifiable {
+    case quickLinks, featured, liveGame, continueWatching, onNow, comingUp, scores, topSeries, topMovies, library, genres
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .quickLinks: return "Quick links"
+        case .featured: return "Featured movies & series"
+        case .liveGame: return "Live game"
+        case .continueWatching: return "Continue watching"
+        case .onNow: return "On now (your channels)"
+        case .comingUp: return "Coming up (now & next)"
+        case .scores: return "Scores"
+        case .topSeries: return "Top 10 series"
+        case .topMovies: return "Top 10 movies"
+        case .library: return "My Library"
+        case .genres: return "Genres"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .quickLinks: return "square.grid.2x2.fill"
+        case .featured: return "star.fill"
+        case .liveGame: return "dot.radiowaves.left.and.right"
+        case .continueWatching: return "play.circle.fill"
+        case .onNow: return "tv.fill"
+        case .comingUp: return "calendar"
+        case .scores: return "sportscourt.fill"
+        case .topSeries: return "rectangle.stack.fill"
+        case .topMovies: return "film.fill"
+        case .library: return "bookmark.fill"
+        case .genres: return "theatermasks.fill"
+        }
+    }
+}
+
+/// Turn Home sections on or off and drag them into any order.
+struct CustomizeHomeView: View {
+    @EnvironmentObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var order: [HomeSection] = []
+    @State private var hidden: Set<String> = []
+    var body: some View {
+        List {
+            Section {
+                ForEach(order) { sec in
+                    HStack(spacing: 14) {
+                        Image(systemName: sec.icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(DS.accent).frame(width: 28)
+                        Text(sec.title)
+                        Spacer()
+                        Toggle("", isOn: Binding(get: { !hidden.contains(sec.rawValue) },
+                                                 set: { on in if on { hidden.remove(sec.rawValue) } else { hidden.insert(sec.rawValue) } }))
+                            .labelsHidden()
+                    }
+                }
+                .onMove { order.move(fromOffsets: $0, toOffset: $1) }
+            } footer: {
+                Text("Drag the handles to move sections. Movies and series sections also need \"Movies & series on Home\" turned on in Settings.")
+            }
+            Section {
+                Button("Reset to default") { order = HomeSection.allCases; hidden = [] }
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("Customize Home")
+        .navigationBarTitleDisplayMode(.inline)
+        .glassBackdrop()
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    store.homeOrder = order.map(\.rawValue)
+                    store.homeHidden = Array(hidden)
+                    dismiss()
+                }
+            }
+        }
+        .onAppear { order = store.homeSections; hidden = Set(store.homeHidden) }
+    }
 }

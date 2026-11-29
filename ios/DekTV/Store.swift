@@ -15,6 +15,13 @@ final class AppStore: ObservableObject {
     @Published var showAdult: Bool { didSet { d.set(showAdult, forKey: "showAdult") } }
     @Published var lightMode: Bool { didSet { d.set(lightMode, forKey: "light") } }
     @Published var homeLeagues: [String]? { didSet { d.set(homeLeagues, forKey: "homeLeagues") } }
+    /// Home sections in the order the user arranged them, and the ones they turned off.
+    @Published var homeOrder: [String] { didSet { d.set(homeOrder, forKey: "homeOrder") } }
+    @Published var homeHidden: [String] { didSet { d.set(homeHidden, forKey: "homeHidden") } }
+    var homeSections: [HomeSection] {
+        let known = homeOrder.compactMap(HomeSection.init(rawValue:))
+        return known + HomeSection.allCases.filter { !known.contains($0) }
+    }
     @Published var librarySort: Int { didSet { d.set(librarySort, forKey: "librarySort") } }
     /// Glass look: blurred art behind every screen and frosted cards (dark mode).
     @Published var glass: Bool { didSet { d.set(glass, forKey: "glass") } }
@@ -35,6 +42,8 @@ final class AppStore: ObservableObject {
         showAdult = d.bool(forKey: "showAdult")
         lightMode = d.bool(forKey: "light")
         homeLeagues = d.stringArray(forKey: "homeLeagues")
+        homeOrder = d.stringArray(forKey: "homeOrder") ?? HomeSection.allCases.map(\.rawValue)
+        homeHidden = d.stringArray(forKey: "homeHidden") ?? []
         librarySort = d.integer(forKey: "librarySort")
         glass = d.object(forKey: "glass") as? Bool ?? true
         libraryKind = d.integer(forKey: "libraryKind")

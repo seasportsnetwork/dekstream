@@ -6,7 +6,16 @@ final class Catalog: ObservableObject {
     static let shared = Catalog()
 
     @Published var liveCats: [Category] = []
-    @Published var channels: [Channel] = []
+    @Published var channels: [Channel] = [] { didSet { reindex() } }
+    /// Fast lookups (favorites, recents and categories were scanning every channel on each redraw).
+    private var byId: [Int: Channel] = [:]
+    private var byCat: [String: [Channel]] = [:]
+    private func reindex() {
+        var ids: [Int: Channel] = [:], cats: [String: [Channel]] = [:]
+        ids.reserveCapacity(channels.count)
+        for c in channels { ids[c.streamId] = c; cats[c.categoryId, default: []].append(c) }
+        byId = ids; byCat = cats
+    }
     @Published var loading = false
     @Published var error: String?
     @Published var guide: [String: [Program]] = [:]
@@ -75,8 +84,8 @@ final class Catalog: ObservableObject {
     func now(_ c: Channel) -> Program? { programs(c).first { $0.isNow } }
     func next(_ c: Channel) -> Program? { let n = Date(); return programs(c).first { $0.start > n } }
 
-    func channels(in cat: String) -> [Channel] { channels.filter { $0.categoryId == cat } }
-    func channel(_ id: Int) -> Channel? { channels.first { $0.streamId == id } }
+    func channels(in cat: String) -> [Channel] { byCat[cat] ?? [] }
+    func channel(_ id: Int) -> Channel? { byId[id] }
 
     func liveRequest(_ c: Channel) -> PlayRequest {
         PlayRequest(url: provider?.liveURL(c) ?? "", title: c.name, subtitle: now(c)?.title, isLive: true, resumeKey: nil, poster: c.icon, channel: c)
