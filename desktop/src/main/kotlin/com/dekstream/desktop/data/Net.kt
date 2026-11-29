@@ -22,6 +22,11 @@ object Net {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
+        // Some image hosts refuse requests without a browser-like agent.
+        .addInterceptor { chain ->
+            val r = chain.request()
+            chain.proceed(if (r.header("User-Agent") == null) r.newBuilder().header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DekTV/1.0").build() else r)
+        }
         .build()
     private val slow = client.newBuilder().readTimeout(15, TimeUnit.MINUTES).callTimeout(15, TimeUnit.MINUTES).build()
     private val cache = ConcurrentHashMap<String, Pair<Long, JsonElement>>()

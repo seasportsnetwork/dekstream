@@ -91,13 +91,13 @@ fun LiveScreen() {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(groupName(LiveState.group), color = DS.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-                SearchBox(q, { q = it }, "Channels and shows", Modifier.width(300.dp))
-                Spacer(Modifier.width(10.dp))
+                Text(groupName(LiveState.group), color = DS.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Pill("Guide", LiveState.guideView, Icons.Default.CalendarMonth) { LiveState.guideView = true }
                 Spacer(Modifier.width(6.dp))
                 Pill("List", !LiveState.guideView, Icons.AutoMirrored.Filled.ViewList) { LiveState.guideView = false }
             }
+            SearchBox(q, { q = it }, "Search channels and shows", Modifier.fillMaxWidth().padding(bottom = 12.dp))
             when {
                 list.isEmpty() && Catalog.loading -> EmptyNote("Loading channels…", "This can take a moment for big playlists.")
                 list.isEmpty() -> EmptyNote(if (LiveState.group == "__fav") "No favorites yet" else "Nothing here",

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SportsFootball
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -96,7 +97,7 @@ fun SettingsScreen() {
         }
 
         Section("Home & Sports") {
-            SettingRow(Icons.Default.Schedule, Color(0xFFFF453A), "Leagues",
+            SettingRow(Icons.Default.SportsFootball, Color(0xFFFF453A), "Leagues",
                 Store.leagues?.let { "${it.size} chosen" } ?: "All leagues", onClick = { pickLeagues = true })
         }
 

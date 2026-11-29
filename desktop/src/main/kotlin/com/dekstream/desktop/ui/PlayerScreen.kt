@@ -251,7 +251,7 @@ fun PlayerScreen(start: PlayRequest) {
     LaunchedEffect(req.url) { vlc.play(req.url, req.isLive, req.startAt) }
     DisposableEffect(Unit) { onDispose { vlc.release() } }
     // Hide the controls (and cursor) after a few quiet seconds.
-    LaunchedEffect(touch, vlc.playing) { controls = true; delay(3500); if (vlc.playing && scrub == null && !showChannels) controls = false }
+    LaunchedEffect(touch, vlc.playing) { controls = true; delay(3500); if (vlc.playing && scrub == null && !showChannels && System.getenv("DEKTV_SMOKE") == null) controls = false }
     // Save the spot in movies and episodes.
     LaunchedEffect(req.resumeKey) { while (req.resumeKey != null) { delay(5000); saveResume(req, vlc) } }
     req.channel?.let { EnsureGuide(it) }

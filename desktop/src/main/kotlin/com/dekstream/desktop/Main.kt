@@ -97,6 +97,11 @@ private val smoke = System.getenv("DEKTV_SMOKE")
 
 @Composable
 fun App() {
+    coil3.compose.setSingletonImageLoaderFactory { ctx ->
+        coil3.ImageLoader.Builder(ctx)
+            .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { com.dekstream.desktop.data.Net.client })) }
+            .build()
+    }
     LaunchedEffect(Store.active) { Catalog.ensure(Store.active) }
     LaunchedEffect(Catalog.channels.size) {
         if (smoke == null || Catalog.channels.isEmpty()) return@LaunchedEffect
