@@ -63,6 +63,44 @@ jobs:
           cp desktop/build/compose/binaries/main/exe/*.exe "out/DekTV-Setup-${{ steps.v.outputs.version }}.exe"
           ls -la out
 
+      - name: Smoke test (run the app, take screenshots)
+        if: github.ref == 'refs/heads/dev'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = "$env:APPDATA\DekTV"; New-Item -ItemType Directory -Force $dir | Out-Null
+          $m3u = "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/ci/windows-test.m3u"
+          $json = '{"sources":[{"id":"t1","name":"Test","type":"m3u","url":"' + $m3u + '"}],"activeId":"t1","favorites":[],"glass":true}'
+          Set-Content -Path "$dir\settings.json" -Value $json
+          $exe = Get-ChildItem -Recurse desktop/build/compose/binaries/main/app -Filter DekTV.exe | Select-Object -First 1
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force shots | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots/$name.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          foreach ($mode in @('home','live','list','sports','settings','player')) {
+            $env:DEKTV_SMOKE = $mode
+            $p = Start-Process -FilePath $exe.FullName -PassThru -RedirectStandardError "shots/$mode-err.txt" -RedirectStandardOutput "shots/$mode-out.txt"
+            Start-Sleep -Seconds $(if ($mode -eq 'player') { 35 } else { 22 })
+            Shot $mode
+            if ($p.HasExited) { "exited early: $($p.ExitCode)" | Out-File "shots/$mode-exit.txt" }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+          }
+          Get-ChildItem shots
+
+      - name: Push screenshots to ci-shots branch
+        if: github.ref == 'refs/heads/dev'
+        run: |
+          cd shots
+          git init -q -b ci-shots
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git add -A && git commit -qm "Windows smoke ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-shots
+
       - uses: actions/upload-artifact@v4
         with:
           name: DekTV-windows

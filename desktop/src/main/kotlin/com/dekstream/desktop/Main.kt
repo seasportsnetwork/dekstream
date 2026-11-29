@@ -68,7 +68,8 @@ import kotlinx.coroutines.delay
 fun main() {
     Store.load()
     application {
-        val state = rememberWindowState(size = DpSize(1440.dp, 900.dp))
+        val state = rememberWindowState(size = DpSize(1440.dp, 900.dp),
+            placement = if (System.getenv("DEKTV_SMOKE") != null) WindowPlacement.Maximized else WindowPlacement.Floating)
         Window(
             onCloseRequest = { Store.save(); exitApplication() },
             state = state,
@@ -91,9 +92,22 @@ fun main() {
     }
 }
 
+/** CI smoke test only: DEKTV_SMOKE=live|player|sports opens that screen so the build can be screenshotted. */
+private val smoke = System.getenv("DEKTV_SMOKE")
+
 @Composable
 fun App() {
     LaunchedEffect(Store.active) { Catalog.ensure(Store.active) }
+    LaunchedEffect(Catalog.channels.size) {
+        if (smoke == null || Catalog.channels.isEmpty()) return@LaunchedEffect
+        when (smoke) {
+            "live" -> { com.dekstream.desktop.ui.LiveState.group = "__all"; Nav.go(Tab.Live) }
+            "list" -> { com.dekstream.desktop.ui.LiveState.group = "__all"; com.dekstream.desktop.ui.LiveState.guideView = false; Nav.go(Tab.Live) }
+            "sports" -> Nav.go(Tab.Sports)
+            "settings" -> Nav.go(Tab.Settings)
+            "player" -> Nav.play(Catalog.liveRequest(Catalog.channels.first()))
+        }
+    }
     // Refresh the guide every few hours while the app is open.
     LaunchedEffect(Unit) { while (true) { delay(30 * 60_000L); Catalog.refreshGuideIfStale() } }
     Box(Modifier.fillMaxSize()) {
