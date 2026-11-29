@@ -14,7 +14,28 @@ object NetworkLogos {
     var version by mutableStateOf(0); private set
 
     private val prefix = Regex("""^\s*(?:[\[(|]?[A-Za-z0-9]{2,4}[\])|]?\s*[-:|]\s*)+""")
-    private val noise = Regex("""\b(fhd|uhd|hd|sd|4k|hevc|h265|raw|east|west|pacific|feed|backup|alt|live|us|usa|tv)\b""")
+    // "usa" isn't noise (USA Network); a leading "USA |" country tag is removed by [prefix].
+    private val noise = Regex("""\b(fhd|uhd|hd|sd|4k|hevc|h265|raw|east|west|pacific|feed|backup|alt|live|us|tv)\b""")
+
+    /** ESPN's short network names → how playlists usually spell them. */
+    private val aliases = mapOf(
+        "fs1" to listOf("foxsports1"), "fs2" to listOf("foxsports2"), "fsn" to listOf("foxsportsnetwork"),
+        "cbssn" to listOf("cbssportsnetwork", "cbssports"), "nbcsn" to listOf("nbcsports", "nbcsportsnetwork"),
+        "usanet" to listOf("usanetwork", "usa"), "usa" to listOf("usanetwork"),
+        "nflnet" to listOf("nflnetwork"), "nhlnet" to listOf("nhlnetwork"), "mlbnet" to listOf("mlbnetwork"), "nba" to listOf("nbatv"),
+        "secn" to listOf("secnetwork"), "accn" to listOf("accnetwork"), "btn" to listOf("bigtennetwork", "bigten"),
+        "pac12" to listOf("pac12network"), "espnu" to listOf("espnu"), "espnews" to listOf("espnews"),
+        "golf" to listOf("golfchannel", "golf"), "tennis" to listOf("tennischannel"), "truetv" to listOf("trutv"),
+        "mnmt" to listOf("monumentalsportsnetwork", "monumentalsports", "monumental"),
+        "mnmt2" to listOf("monumentalsportsnetwork2", "monumentalsports2", "monumental2", "monumentalplus"),
+        "msg" to listOf("msgnetwork", "msg"), "msg2" to listOf("msg2", "msgplus"), "yes" to listOf("yesnetwork"),
+        "nesn" to listOf("nesn"), "sny" to listOf("sny", "snynewyork"), "mymi" to listOf("mymichigan", "mymi"),
+        "primevideo" to listOf("primevideo", "amazonprime", "amazonprimevideo", "prime"),
+        "espnplus" to listOf("espnplus"), "dazn" to listOf("dazn"), "peacock" to listOf("peacock", "nbcpeacock"),
+        "appletv" to listOf("appletv", "mlsseasonpass"), "apple" to listOf("appletv", "mlsseasonpass"), "paramountplus" to listOf("paramountplus", "paramount"),
+        "max" to listOf("max", "hbomax"), "netflix" to listOf("netflix"), "fubo" to listOf("fubosports"),
+    )
+    private var keys: List<String> = emptyList()
 
     /** "US: ESPN 2 FHD" → "espn2"; "NFL Network" → "nflnetwork". */
     fun key(name: String): String =
@@ -28,12 +49,19 @@ object NetworkLogos {
             if (k.length >= 2 && k !in m) m[k] = icon
         }
         map = m
+        keys = m.keys.sortedBy { it.length }
         version++
     }
 
     fun logo(network: String): String? {
         val k = key(network)
         if (k.length < 2) return null
-        return map[k] ?: map[k.removeSuffix("network")] ?: map[k + "network"]
+        val tries = listOf(k) + aliases[k].orEmpty() + listOfNotNull(
+            if (k.endsWith("net")) k + "work" else null, k.removeSuffix("network").takeIf { it != k }, k + "network",
+        )
+        tries.forEach { t -> map[t]?.let { return it } }
+        // Numbered or longer names ("ESPN+ 01", "DAZN 1", "NHL Network HD 2"): the shortest channel that starts with it.
+        for (t in tries) if (t.length >= 3) keys.firstOrNull { it.startsWith(t) && it.length <= t.length + 4 }?.let { return map[it] }
+        return null
     }
 }

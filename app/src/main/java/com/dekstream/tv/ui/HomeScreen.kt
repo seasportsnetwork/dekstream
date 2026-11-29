@@ -677,8 +677,8 @@ private fun NetworkBadge(raw: String, modifier: Modifier = Modifier) {
     val logo = remember(raw, v) { com.dekstream.tv.data.NetworkLogos.logo(raw) }
     if (logo != null) {
         // The network's logo on a light chip (most logos are drawn for light backgrounds).
-        Box(modifier.clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.92f)).padding(horizontal = 4.dp, vertical = 2.dp)) {
-            AsyncImage(logo, raw, contentScale = ContentScale.Fit, modifier = Modifier.height(14.dp).widthIn(max = 46.dp))
+        Box(modifier.clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.9f)).padding(horizontal = 3.dp, vertical = 1.5.dp)) {
+            AsyncImage(logo, raw, contentScale = ContentScale.Fit, modifier = Modifier.height(10.dp).widthIn(max = 32.dp))
         }
         return
     }
