@@ -18,7 +18,7 @@ struct Img: View {
             AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
                 switch phase {
                 case .success(let i): i.resizable().aspectRatio(contentMode: mode)
-                default: Rectangle().fill(DS.card)
+                default: if mode == .fit { Color.clear } else { Rectangle().fill(DS.card) }
                 }
             }
         } else {

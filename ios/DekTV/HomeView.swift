@@ -554,16 +554,24 @@ struct RankedTile: View {
 
 // MARK: - Home cards
 
-/// Channel logo over a soft blur of itself (logos come in all shapes and colours).
+/// Channel logo, whole and centred, over a soft colour glow taken from the logo itself.
+/// Built on a fixed clear box so the logo can never be blown up and cropped.
 struct LogoArt: View {
     let url: String?
+    var scale: CGFloat = 0.62
     var body: some View {
-        ZStack {
-            Color(white: 0.82)
-            Img(url: url).blur(radius: 26).opacity(0.9).clipped()
-            Img(url: url, mode: .fit).padding(.horizontal, 26).padding(.vertical, 18)
+        GeometryReader { g in
+            Color(white: 0.14)
+                .overlay { Img(url: url).blur(radius: 34).opacity(0.7) }
+                .overlay { LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom) }
+                .overlay {
+                    Img(url: url, mode: .fit)
+                        .frame(maxWidth: g.size.width * scale, maxHeight: g.size.height * 0.55)
+                        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                }
+                .frame(width: g.size.width, height: g.size.height)
+                .clipped()
         }
-        .clipped()
     }
 }
 
@@ -591,8 +599,8 @@ struct LiveWideCard: View {
             .frame(width: 290, height: 163)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(now?.title ?? cleanTitle(channel.name)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(cleanTitle(channel.name)).font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
+                Text(cleanTitle(channel.name)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(now.map { "\($0.title) · until \($0.end.timeText)" } ?? "Live TV").font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
             }
             .frame(width: 290, alignment: .leading).padding(.leading, 4)
         }
@@ -638,7 +646,7 @@ struct GuideStrip: View {
     var body: some View {
         let now = catalog.now(channel), next = catalog.next(channel)
         HStack(spacing: 8) {
-            LogoArt(url: channel.icon).frame(width: 96, height: 60).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            LogoArt(url: channel.icon, scale: 0.75).frame(width: 96, height: 60).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             ZStack(alignment: .leading) {
                 GeometryReader { g in
                     Rectangle().fill(Color.white.opacity(0.07)).frame(width: g.size.width * (now?.progress ?? 0))
@@ -649,7 +657,7 @@ struct GuideStrip: View {
                         if let p = now { Text(p.start.timeText).monospacedDigit() }
                     }
                     .font(.caption.weight(.semibold)).foregroundStyle(DS.dim)
-                    Text(now?.title ?? "No guide info").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(now?.title ?? "Live now").font(.subheadline.weight(.semibold)).lineLimit(1)
                 }
                 .padding(.horizontal, 12)
             }
@@ -684,8 +692,8 @@ struct FavChannelCard: View {
             }
             .frame(height: 4)
             VStack(alignment: .leading, spacing: 2) {
-                Text(now?.title ?? "Live").font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(cleanTitle(channel.name)).font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
+                Text(cleanTitle(channel.name)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(now?.title ?? "Live now").font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
             }
             .padding(12)
             .frame(width: 220, alignment: .leading)
