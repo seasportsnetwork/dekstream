@@ -10,6 +10,12 @@ struct SettingsView: View {
     @State private var copying = false
     @State private var pickLeagues = false
 
+    private var guideStatus: String {
+        if catalog.guideLoading { return "Updating…" }
+        guard let t = catalog.guideUpdated else { return "Not loaded yet" }
+        return "Updated \(t.formatted(.relative(presentation: .named))) · \(catalog.guideCoverage) channels with info"
+    }
+
     var body: some View {
         List {
             Section {
@@ -32,7 +38,11 @@ struct SettingsView: View {
                 Button { Task { await catalog.ensure(store.active, force: true) } } label: {
                     SettingRow(icon: "arrow.clockwise", color: .blue, title: "Reload playlist", subtitle: catalog.loading ? "Loading…" : "\(catalog.channels.count) channels")
                 }
-            } header: { SettingHeader("Playlists") } footer: { Text("Swipe a playlist to edit or delete it.") }
+                Button { Task { await catalog.loadGuide() } } label: {
+                    SettingRow(icon: "calendar.badge.clock", color: .mint, title: "Refresh TV guide", subtitle: guideStatus)
+                }
+                .disabled(catalog.guideLoading)
+            } header: { SettingHeader("Playlists") } footer: { Text("Swipe a playlist to edit or delete it. The guide also refreshes by itself every few hours.") }
 
             Section {
                 Toggle(isOn: $store.showMoviesOnHome) { SettingRow(icon: "house.fill", color: .orange, title: "Movies & series on Home") }

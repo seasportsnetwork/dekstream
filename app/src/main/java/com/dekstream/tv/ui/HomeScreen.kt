@@ -682,7 +682,16 @@ private fun MiniScore(g: Game, hide: Boolean, mine: Boolean, modifier: Modifier,
 private fun NetworkBadge(raw: String, modifier: Modifier = Modifier) {
     @Suppress("UNUSED_VARIABLE") val v = com.dekstream.tv.data.NetworkLogos.version
     val logo = remember(raw, v) { com.dekstream.tv.data.NetworkLogos.logo(raw) }
-    if (logo != null) {
+    val k = remember(raw) { raw.lowercase().replace("+", "plus").filter { it.isLetterOrDigit() } }
+    if (k == "espnplus") {
+        // Playlists rarely carry a real ESPN+ logo, so draw the wordmark: black ESPN, gold plus, on white.
+        Row(modifier.clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.92f)).padding(horizontal = 3.dp, vertical = 0.5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("ESPN", color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Black,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, letterSpacing = (-0.3).sp, maxLines = 1)
+            Text("+", color = Color(0xFFF0B323), fontSize = 10.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        }
+    } else if (logo != null) {
         // Most logos are drawn for light backgrounds and sit on a light chip; white logos (CBS, NBC...) get a dark one.
         var light by remember(logo) { mutableStateOf(LogoTone.isLight(logo)) }
         val ctx = androidx.compose.ui.platform.LocalContext.current

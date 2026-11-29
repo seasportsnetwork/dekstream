@@ -5,6 +5,7 @@ struct DekTVApp: App {
     @StateObject private var store = AppStore.shared
     @StateObject private var catalog = Catalog.shared
     @StateObject private var router = Router.shared
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +15,9 @@ struct DekTVApp: App {
                 .environmentObject(router)
                 .preferredColorScheme(store.lightMode ? .light : .dark)
                 .tint(DS.accent)
+        }
+        .onChange(of: phase) { p in
+            if p == .active { Task { await Catalog.shared.refreshGuideIfStale() } }
         }
     }
 }

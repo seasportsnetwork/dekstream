@@ -187,9 +187,17 @@ struct NetworkBadge: View {
     @ObservedObject private var logos = NetworkLogos.shared
     @State private var loaded: (UIImage, Bool)?
     var body: some View {
-        let url = logos.logo(name)
+        let url = NetworkLogos.key(name) == "espnplus" ? nil : logos.logo(name)
         Group {
-            if let url, let (img, light) = loaded ?? LogoCache.shared.cached(url) {
+            if NetworkLogos.key(name) == "espnplus" {
+                // Playlists rarely carry a real ESPN+ logo, so draw the wordmark: black ESPN, gold plus, on white.
+                HStack(spacing: 0) {
+                    Text("ESPN").font(.system(size: 10, weight: .black).italic()).kerning(-0.3).foregroundStyle(.black)
+                    Text("+").font(.system(size: 11, weight: .black)).foregroundStyle(Color(red: 0.94, green: 0.70, blue: 0.14))
+                }
+                .padding(.horizontal, 4).padding(.vertical, 1)
+                .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+            } else if let url, let (img, light) = loaded ?? LogoCache.shared.cached(url) {
                 Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
                     .frame(maxWidth: 34, maxHeight: 12)
                     .padding(.horizontal, 4).padding(.vertical, 2)

@@ -11,6 +11,7 @@ final class Catalog: ObservableObject {
     @Published var error: String?
     @Published var guide: [String: [Program]] = [:]
     @Published var guideLoading = false
+    @Published var guideUpdated: Date?
 
     private(set) var provider: Provider?
     private var sourceId: String?
@@ -55,9 +56,20 @@ final class Catalog: ObservableObject {
             defer { try? FileManager.default.removeItem(at: file) }
             return GuideParser(channels: ids).parse(file)
         }.value
-        guide = result
+        if !result.isEmpty || guide.isEmpty { guide = result }
+        guideUpdated = Date()
         guideLoading = false
     }
+
+    /// Reloads the guide when it's more than a few hours old (called when the app comes back).
+    func refreshGuideIfStale() async {
+        guard provider?.guideURL != nil, !channels.isEmpty else { return }
+        if let t = guideUpdated, Date().timeIntervalSince(t) < 4 * 3600 { return }
+        await loadGuide()
+    }
+
+    /// Channels that have guide info right now.
+    var guideCoverage: Int { channels.filter { now($0) != nil }.count }
 
     func programs(_ c: Channel) -> [Program] { c.epgId.flatMap { guide[$0.lowercased()] } ?? [] }
     func now(_ c: Channel) -> Program? { programs(c).first { $0.isNow } }
