@@ -97,18 +97,26 @@ struct MovieDetailView: View {
                 Header(image: extras?.backdrop ?? info?.backdrop ?? vod.poster, title: cleanTitle(vod.name))
                 VStack(alignment: .leading, spacing: 14) {
                     meta
-                    HStack(spacing: 10) {
-                        let resume = store.resume["vod:\(vod.streamId)"]
+                    let resume = store.resume["vod:\(vod.streamId)"]
+                    HStack(spacing: 12) {
                         Button { router.play(catalog.vodRequest(vod)) } label: {
-                            Label(resume != nil ? "Resume" : "Play", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Label(resume != nil ? "Resume" : "Play", systemImage: "play.fill")
+                                .font(.headline).foregroundStyle(.black)
+                                .frame(maxWidth: .infinity).frame(height: 52)
+                                .background(Color.white, in: Capsule())
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.plain)
                         if resume != nil {
-                            Button { router.play(catalog.vodRequest(vod, from: 0)) } label: { Image(systemName: "gobackward").padding(.vertical, 6) }.buttonStyle(.bordered)
+                            RoundAction(icon: "gobackward") { router.play(catalog.vodRequest(vod, from: 0)) }
                         }
                         let saved = store.inLibrary("movie", vod.streamId)
-                        Button { store.toggleLibrary(SavedTitle.of(vod)) } label: { Image(systemName: saved ? "checkmark" : "plus").padding(.vertical, 6) }
-                            .buttonStyle(.bordered)
+                        RoundAction(icon: saved ? "checkmark" : "plus") { store.toggleLibrary(SavedTitle.of(vod)) }
+                    }
+                    if let r = resume, r.duration > 0 {
+                        HStack(spacing: 10) {
+                            ProgressView(value: r.fraction).tint(.white)
+                            Text("\(Int(max(0, r.duration - r.position) / 60))m left").font(.caption.weight(.semibold)).foregroundStyle(DS.dim)
+                        }
                     }
                     if let p = extras?.overview ?? info?.plot { ExpandableText(text: p) }
                     DetailExtras(extras: extras, fallbackCast: info?.cast, fallbackDirector: info?.director)
@@ -134,13 +142,13 @@ struct MovieDetailView: View {
         let runtime = extras?.runtime.map { "\($0 / 60)h \($0 % 60)m" } ?? info?.duration
         let rating = extras?.rating.map { String(format: "%.1f", $0) } ?? info?.rating
         let genres = extras?.genres.prefix(3).joined(separator: " · ") ?? info?.genre
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
-                if let y = year { Text(y).font(.subheadline.weight(.bold)) }
-                if let r = runtime { Text(r).font(.subheadline.weight(.bold)) }
-                if let r = rating, r != "0", r != "0.0" { Text("★ \(r)").font(.subheadline.weight(.bold)).foregroundStyle(.yellow) }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if let y = year { MetaChip(text: y) }
+                if let r = runtime, !r.isEmpty { MetaChip(text: r) }
+                if let r = rating, r != "0", r != "0.0" { MetaChip(text: "★ \(r)", tint: .yellow) }
             }
-            if let g = genres, !g.isEmpty { Text(g).font(.footnote).foregroundStyle(DS.dim) }
+            if let g = genres, !g.isEmpty { Text(g).font(.subheadline).foregroundStyle(DS.dim) }
         }
     }
 }
@@ -150,12 +158,21 @@ struct Header: View {
     let image: String?
     let title: String
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            Img(url: image).frame(height: 300).frame(maxWidth: .infinity).clipped()
-            LinearGradient(colors: [.clear, Color(uiColor: .systemBackground)], startPoint: .center, endPoint: .bottom)
-            Text(title).font(.largeTitle.weight(.heavy)).lineLimit(3).padding(.horizontal).padding(.bottom, 4)
-        }
-        .frame(height: 300)
+        // A clear box sets the size, so wide art can't push the page wider than the screen.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 430)
+            .overlay {
+                Img(url: image)
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55), .init(color: .clear, location: 1)],
+                                         startPoint: .top, endPoint: .bottom))
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text(title).font(.system(size: 34, weight: .heavy)).lineLimit(3).minimumScaleFactor(0.6)
+                    .shadow(color: .black.opacity(0.5), radius: 8, y: 2)
+                    .padding(.horizontal, 20).padding(.bottom, 2)
+            }
+            .clipped()
     }
 }
 
@@ -176,16 +193,25 @@ struct SeriesDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Header(image: extras?.backdrop ?? info?.backdrop ?? series.cover, title: cleanTitle(series.name))
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 12) {
-                        if let y = extras?.year ?? series.releaseDate.map({ String($0.prefix(4)) }) { Text(y).font(.subheadline.weight(.bold)) }
-                        if let r = extras?.rating { Text("★ " + String(format: "%.1f", r)).font(.subheadline.weight(.bold)).foregroundStyle(.yellow) }
-                        if !seasons.isEmpty { Text("\(seasons.count) season\(seasons.count == 1 ? "" : "s")").font(.subheadline).foregroundStyle(DS.dim) }
+                    HStack(spacing: 8) {
+                        if let y = extras?.year ?? series.releaseDate.map({ String($0.prefix(4)) }) { MetaChip(text: y) }
+                        if let r = extras?.rating { MetaChip(text: "★ " + String(format: "%.1f", r), tint: .yellow) }
+                        if !seasons.isEmpty { MetaChip(text: "\(seasons.count) season\(seasons.count == 1 ? "" : "s")") }
                     }
+                    if let g = extras?.genres.prefix(3).joined(separator: " · "), !g.isEmpty { Text(g).font(.subheadline).foregroundStyle(DS.dim) }
                     let saved = store.inLibrary("series", series.seriesId)
-                    Button { store.toggleLibrary(SavedTitle.of(series)) } label: {
-                        Label(saved ? "In My Library" : "My Library", systemImage: saved ? "checkmark" : "plus")
+                    HStack(spacing: 12) {
+                        if let e = info?.seasons[season]?.first {
+                            Button { router.play(catalog.episodeRequest(e, show: series)) } label: {
+                                Label("Play S\(e.season) E\(e.number)", systemImage: "play.fill")
+                                    .font(.headline).foregroundStyle(.black)
+                                    .frame(maxWidth: .infinity).frame(height: 52)
+                                    .background(Color.white, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        RoundAction(icon: saved ? "checkmark" : "plus") { store.toggleLibrary(SavedTitle.of(series)) }
                     }
-                    .buttonStyle(.bordered)
                     if let p = extras?.overview ?? info?.plot ?? series.plot { ExpandableText(text: p) }
                     if seasons.count > 1 {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -449,5 +475,29 @@ struct GenreView: View {
         movies = mv.filter { seenM.insert($0.streamId).inserted }
         shows = sv.filter { seenS.insert($0.seriesId).inserted }
         loading = false
+    }
+}
+
+struct MetaChip: View {
+    let text: String
+    var tint: Color = .white
+    var body: some View {
+        Text(text).font(.footnote.weight(.bold)).foregroundStyle(tint)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Color.white.opacity(0.12), in: Capsule())
+    }
+}
+
+struct RoundAction: View {
+    let icon: String
+    let run: () -> Void
+    var body: some View {
+        Button(action: run) {
+            Image(systemName: icon).font(.headline).foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
     }
 }

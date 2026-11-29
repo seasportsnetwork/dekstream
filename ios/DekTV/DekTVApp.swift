@@ -28,12 +28,12 @@ struct RootView: View {
             if store.sources.isEmpty {
                 WelcomeView()
             } else {
-                TabView {
-                    HomeView().tabItem { Label("Home", systemImage: "house.fill") }
-                    LiveView().tabItem { Label("Live TV", systemImage: "tv") }
-                    SportsView().tabItem { Label("Sports", systemImage: "sportscourt") }
-                    MoviesView().tabItem { Label("Movies", systemImage: "film") }
-                    LibraryView().tabItem { Label("Library", systemImage: "bookmark") }
+                TabView(selection: $router.tab) {
+                    HomeView().tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
+                    LiveView().tabItem { Label("Live TV", systemImage: "dot.radiowaves.left.and.right") }.tag(1)
+                    SportsView().tabItem { Label("Sports", systemImage: "sportscourt") }.tag(2)
+                    MoviesView().tabItem { Label("Movies", systemImage: "film") }.tag(3)
+                    LibraryView().tabItem { Label("Library", systemImage: "bookmark") }.tag(4)
                 }
             }
         }

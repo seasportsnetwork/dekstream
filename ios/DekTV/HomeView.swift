@@ -16,21 +16,21 @@ struct HomeView: View {
     private var leagues: [League] { (store.homeLeagues ?? League.all.map(\.key)).compactMap(League.byKey) }
     private var favChannels: [Channel] { store.favorites.compactMap(catalog.channel) }
     private var resumeList: [ResumePoint] { store.resume.values.sorted { $0.updatedAt > $1.updatedAt } }
+    private var recentChannels: [Channel] { Array(store.recents.compactMap(catalog.channel).prefix(8)) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
-                    greeting
-                    if let g = spotlight { SpotlightCard(game: g).padding(.horizontal) }
+                LazyVStack(alignment: .leading, spacing: 30) {
+                    if !resumeList.isEmpty || !recentChannels.isEmpty { continueRow }
+                    if !favChannels.isEmpty { guideRows }
                     scoresCard
-                    if !favChannels.isEmpty || !store.recents.isEmpty { channelsRow }
+                    if !favChannels.isEmpty { favoritesRow }
                     if store.showMoviesOnHome {
-                        if !resumeList.isEmpty { continueRow }
+                        if topSeries.1.count >= 3 { top10Series }
+                        if topMovies.1.count >= 3 { top10Movies }
                         if !store.library.isEmpty { libraryRow }
                         genresRow
-                        if topMovies.1.count >= 3 { top10Movies }
-                        if topSeries.1.count >= 3 { top10Series }
                     }
                     if catalog.loading { ProgressView().frame(maxWidth: .infinity).padding() }
                     if let e = catalog.error { Text(e).foregroundStyle(DS.live).padding(.horizontal) }
@@ -38,7 +38,7 @@ struct HomeView: View {
                 .padding(.vertical, 8)
             }
             .refreshable { await catalog.ensure(store.active, force: true); await loadScores() }
-            .navigationTitle("DekTV")
+            .navigationTitle("Home")
             .glassBackdrop()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button { showSearch = true } label: { Image(systemName: "magnifyingglass") } }
@@ -173,31 +173,53 @@ struct HomeView: View {
     }
 
     private var continueRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Continue watching", subtitle: "Movies and shows")
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Continue watching")
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(recentChannels.prefix(3)) { c in
+                        Button { router.play(catalog.liveRequest(c)) } label: { LiveWideCard(channel: c) }.buttonStyle(.plain)
+                    }
                     ForEach(resumeList) { p in
                         Button {
                             router.play(PlayRequest(url: p.url, title: p.title, subtitle: p.subtitle, isLive: false, resumeKey: p.key, poster: p.poster, startAt: p.position))
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ZStack(alignment: .bottom) {
-                                    Img(url: p.poster).frame(width: 220, height: 124).clipped()
-                                    GeometryReader { g in
-                                        Capsule().fill(DS.accent).frame(width: g.size.width * p.fraction, height: 3).frame(maxHeight: .infinity, alignment: .bottom)
-                                    }
-                                }
-                                .frame(width: 220, height: 124).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                Text(cleanTitle(p.title)).font(.caption.weight(.semibold)).lineLimit(1).frame(width: 220, alignment: .leading)
-                            }
-                        }
+                        } label: { ResumeWideCard(point: p) }
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button { router.play(PlayRequest(url: p.url, title: p.title, subtitle: p.subtitle, isLive: false, resumeKey: p.key, poster: p.poster, startAt: p.position)) } label: { Label("Resume", systemImage: "play.fill") }
                             Button { router.play(PlayRequest(url: p.url, title: p.title, subtitle: p.subtitle, isLive: false, resumeKey: p.key, poster: p.poster, startAt: 0)) } label: { Label("Start over", systemImage: "gobackward") }
                             Button(role: .destructive) { store.removeResume(p.key) } label: { Label("Remove from row", systemImage: "trash") }
                         }
+                    }
+                    ForEach(recentChannels.dropFirst(3)) { c in
+                        Button { router.play(catalog.liveRequest(c)) } label: { LiveWideCard(channel: c) }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private var guideRows: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "TV Guide", action: ("View all", { router.tab = 1 }))
+            VStack(spacing: 10) {
+                ForEach(favChannels.prefix(5)) { c in
+                    Button { router.play(catalog.liveRequest(c)) } label: { GuideStrip(channel: c) }.buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private var favoritesRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Favorite channels", action: ("View all", { router.tab = 1 }))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(favChannels) { c in
+                        Button { router.play(catalog.liveRequest(c)) } label: { FavChannelCard(channel: c) }.buttonStyle(.plain)
+                            .contextMenu { Button(role: .destructive) { store.toggleFavorite(c) } label: { Label("Remove from favorites", systemImage: "heart.slash") } }
                     }
                 }
                 .padding(.horizontal)
@@ -414,5 +436,149 @@ struct RankedTile: View {
             .frame(height: 159, alignment: .bottom)
             Text(title).font(.caption.weight(.medium)).lineLimit(1).frame(width: 106, alignment: .leading).padding(.leading, rank >= 10 ? 74 : 44)
         }
+    }
+}
+
+// MARK: - Home cards
+
+/// Channel logo over a soft blur of itself (logos come in all shapes and colours).
+struct LogoArt: View {
+    let url: String?
+    var body: some View {
+        ZStack {
+            Color(white: 0.82)
+            Img(url: url).blur(radius: 26).opacity(0.9).clipped()
+            Img(url: url, mode: .fit).padding(.horizontal, 26).padding(.vertical, 18)
+        }
+        .clipped()
+    }
+}
+
+struct LiveWideCard: View {
+    let channel: Channel
+    @EnvironmentObject var catalog: Catalog
+    var body: some View {
+        let now = catalog.now(channel)
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .bottom) {
+                LogoArt(url: channel.icon)
+                if let p = now {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.35))
+                            Capsule().fill(Color.white).frame(width: (g.size.width) * p.progress)
+                        }
+                    }
+                    .frame(height: 5).padding(.horizontal, 14).padding(.bottom, 12)
+                }
+                HStack { Spacer(); Text("LIVE").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 3).background(DS.live, in: RoundedRectangle(cornerRadius: 4)) }
+                    .frame(maxHeight: .infinity, alignment: .top).padding(10)
+            }
+            .frame(width: 290, height: 163)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(now?.title ?? cleanTitle(channel.name)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(cleanTitle(channel.name)).font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
+            }
+            .frame(width: 290, alignment: .leading).padding(.leading, 4)
+        }
+    }
+}
+
+struct ResumeWideCard: View {
+    let point: ResumePoint
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .bottom) {
+                Img(url: point.poster).frame(width: 290, height: 163).clipped()
+                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.35))
+                        Capsule().fill(Color.white).frame(width: g.size.width * point.fraction)
+                    }
+                }
+                .frame(height: 5).padding(.horizontal, 14).padding(.bottom, 12)
+            }
+            .frame(width: 290, height: 163)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(cleanTitle(point.title)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(point.subtitle ?? remaining).font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
+            }
+            .frame(width: 290, alignment: .leading).padding(.leading, 4)
+        }
+    }
+    private var remaining: String {
+        let left = max(0, point.duration - point.position)
+        guard point.duration > 0 else { return "Movie" }
+        let m = Int(left / 60)
+        return m >= 60 ? "\(m / 60)h \(m % 60)m left" : "\(m)m left"
+    }
+}
+
+/// One channel in the TV Guide strip: logo, what's on now (with progress), what's next.
+struct GuideStrip: View {
+    let channel: Channel
+    @EnvironmentObject var catalog: Catalog
+    var body: some View {
+        let now = catalog.now(channel), next = catalog.next(channel)
+        HStack(spacing: 8) {
+            LogoArt(url: channel.icon).frame(width: 96, height: 60).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            ZStack(alignment: .leading) {
+                GeometryReader { g in
+                    Rectangle().fill(Color.white.opacity(0.07)).frame(width: g.size.width * (now?.progress ?? 0))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(cleanTitle(channel.name)).lineLimit(1)
+                        if let p = now { Text(p.start.timeText).monospacedDigit() }
+                    }
+                    .font(.caption.weight(.semibold)).foregroundStyle(DS.dim)
+                    Text(now?.title ?? "No guide info").font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+                .padding(.horizontal, 12)
+            }
+            .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .leading)
+            .background(Color(red: 0.13, green: 0.24, blue: 0.22).opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            if let n = next {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(n.start.timeText).font(.caption.weight(.semibold)).foregroundStyle(DS.dim).monospacedDigit()
+                    Text(n.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .frame(width: 112, height: 60, alignment: .leading)
+                .background(Color(red: 0.25, green: 0.13, blue: 0.24).opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+    }
+}
+
+struct FavChannelCard: View {
+    let channel: Channel
+    @EnvironmentObject var catalog: Catalog
+    var body: some View {
+        let now = catalog.now(channel)
+        VStack(alignment: .leading, spacing: 0) {
+            LogoArt(url: channel.icon).frame(width: 220, height: 118)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color.white.opacity(0.2))
+                    Rectangle().fill(Color.white).frame(width: g.size.width * (now?.progress ?? 0))
+                }
+            }
+            .frame(height: 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(now?.title ?? "Live").font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(cleanTitle(channel.name)).font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
+            }
+            .padding(12)
+            .frame(width: 220, alignment: .leading)
+        }
+        .frame(width: 220)
+        .glassCard(18)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }

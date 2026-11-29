@@ -8,67 +8,118 @@ struct SettingsView: View {
     @State private var editing: Source?
     @State private var adding = false
     @State private var copying = false
-    @State private var keyStatus: String?
     @State private var pickLeagues = false
 
     var body: some View {
-        Form {
-            Section("Playlists") {
+        List {
+            Section {
                 ForEach(store.sources) { s in
-                    HStack {
-                        Button { store.activeId = s.id } label: {
-                            HStack {
-                                Image(systemName: store.active?.id == s.id ? "checkmark.circle.fill" : "circle").foregroundStyle(DS.accent)
-                                VStack(alignment: .leading) {
-                                    Text(s.name).foregroundStyle(.primary)
-                                    Text(s.type.label).font(.caption).foregroundStyle(DS.dim)
-                                }
-                            }
-                        }
-                        Spacer()
-                        Button { editing = s } label: { Image(systemName: "pencil") }.buttonStyle(.borderless)
+                    Button { store.activeId = s.id } label: {
+                        SettingRow(icon: store.active?.id == s.id ? "checkmark.circle.fill" : "circle", color: DS.accent,
+                                   title: s.name, subtitle: s.type.label + (store.active?.id == s.id ? " · In use" : ""))
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { store.remove(s) } label: { Label("Delete", systemImage: "trash") }
+                        Button { editing = s } label: { Label("Edit", systemImage: "pencil") }.tint(.indigo)
+                    }
+                    .contextMenu {
+                        Button { editing = s } label: { Label("Edit", systemImage: "pencil") }
+                        Button(role: .destructive) { store.remove(s) } label: { Label("Delete", systemImage: "trash") }
                     }
                 }
-                .onDelete { idx in idx.map { store.sources[$0] }.forEach(store.remove) }
-                Button { adding = true } label: { Label("Add playlist", systemImage: "plus") }
-                Button { copying = true } label: { Label("Copy from another device", systemImage: "qrcode.viewfinder") }
-                Button { Task { await catalog.ensure(store.active, force: true) } } label: { Label("Reload playlist", systemImage: "arrow.clockwise") }
-            }
-
-            Section {
-                SecureField("TMDB API key or Read Access Token", text: $store.tmdbKey)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Test key") {
-                    keyStatus = "Checking…"
-                    Task { keyStatus = await TMDB.test(store.tmdbKey) ? "✓ Key works" : "✗ TMDB didn't accept that key" }
+                Button { adding = true } label: { SettingRow(icon: "plus.circle.fill", color: .green, title: "Add playlist", chevron: true) }
+                Button { copying = true } label: { SettingRow(icon: "qrcode.viewfinder", color: .cyan, title: "Copy from another device", subtitle: "Scan the QR code on your Shield or tablet", chevron: true) }
+                Button { Task { await catalog.ensure(store.active, force: true) } } label: {
+                    SettingRow(icon: "arrow.clockwise", color: .blue, title: "Reload playlist", subtitle: catalog.loading ? "Loading…" : "\(catalog.channels.count) channels")
                 }
-                if let s = keyStatus { Text(s).font(.footnote) }
-            } header: { Text("Movie & show details") } footer: {
-                Text("A free TMDB key adds cast photos, trailers, reviews, genre pages and Top 10 this week. Get one at themoviedb.org › Settings › API.")
-            }
-
-            Section("Home & sports") {
-                Toggle("Movies & series on Home", isOn: $store.showMoviesOnHome)
-                Button("Leagues on Home and Sports") { pickLeagues = true }
-            }
-
-            Section("Appearance & content") {
-                Toggle("Light mode", isOn: $store.lightMode)
-                Toggle("Glass look", isOn: $store.glass)
-                Toggle("Show adult content", isOn: $store.showAdult)
-            }
+            } header: { SettingHeader("Playlists") } footer: { Text("Swipe a playlist to edit or delete it.") }
 
             Section {
-                LabeledContent("Version", value: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0")
-            } footer: { Text("DekTV for iPhone. New versions are published on GitHub as DekTV.ipa.") }
+                Toggle(isOn: $store.showMoviesOnHome) { SettingRow(icon: "house.fill", color: .orange, title: "Movies & series on Home") }
+                Button { pickLeagues = true } label: {
+                    SettingRow(icon: "sportscourt.fill", color: .red, title: "Leagues",
+                               subtitle: store.homeLeagues.map { "\($0.count) chosen" } ?? "All leagues", chevron: true)
+                }
+            } header: { SettingHeader("Home Screen") }
+
+            Section {
+                Toggle(isOn: $store.glass) { SettingRow(icon: "sparkles", color: .purple, title: "Glass look", subtitle: "Blurred art behind every screen") }
+                Toggle(isOn: $store.lightMode) { SettingRow(icon: "sun.max.fill", color: .yellow, title: "Light mode") }
+            } header: { SettingHeader("Appearance") }
+
+            Section {
+                NavigationLink { TMDBSettingsView() } label: {
+                    SettingRow(icon: "film.stack.fill", color: .teal, title: "Movie & show details", subtitle: TMDB.hasKey ? "TMDB connected" : "Add a free TMDB key")
+                }
+                Toggle(isOn: $store.showAdult) { SettingRow(icon: "eye.slash.fill", color: .pink, title: "Show adult content") }
+            } header: { SettingHeader("Content & Playback") }
+
+            Section {
+                SettingRow(icon: "info.circle.fill", color: .gray, title: "Version",
+                           subtitle: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0")
+            } header: { SettingHeader("About") } footer: { Text("DekTV for iPhone. New versions are published on GitHub as DekTV.ipa.") }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
         .glassBackdrop()
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .sheet(item: $editing) { s in NavigationStack { SourceEditView(source: s) } }
         .sheet(isPresented: $adding) { NavigationStack { SourceEditView(source: nil) } }
         .sheet(isPresented: $copying) { NavigationStack { CopySetupView() } }
         .sheet(isPresented: $pickLeagues) { NavigationStack { LeaguePicker() } }
+    }
+}
+
+/// Settings row: coloured icon, title, optional line under it, optional chevron.
+struct SettingRow: View {
+    let icon: String
+    let color: Color
+    let title: String
+    var subtitle: String? = nil
+    var chevron = false
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(color).frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).foregroundStyle(.primary)
+                if let s = subtitle { Text(s).font(.footnote).foregroundStyle(DS.dim).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+            if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(DS.dim) }
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+}
+
+struct SettingHeader: View {
+    let text: String
+    init(_ t: String) { text = t }
+    var body: some View {
+        Text(text).font(.title3.weight(.bold)).foregroundStyle(.primary).textCase(nil).padding(.leading, -6).padding(.top, 8)
+    }
+}
+
+struct TMDBSettingsView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var status: String?
+    var body: some View {
+        List {
+            Section {
+                SecureField("API key or Read Access Token", text: $store.tmdbKey)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Test key") {
+                    status = "Checking…"
+                    Task { status = await TMDB.test(store.tmdbKey) ? "✓ Key works" : "✗ TMDB didn't accept that key" }
+                }
+                if let s = status { Text(s).font(.footnote) }
+            } footer: {
+                Text("A free TMDB key adds cast photos, trailers, reviews, genre pages and Top 10 this week. Get one at themoviedb.org › Settings › API.")
+            }
+        }
+        .navigationTitle("Movie & show details")
+        .glassBackdrop()
     }
 }
 
@@ -88,16 +139,17 @@ struct SourceEditView: View {
 
     var body: some View {
         Form {
-            Picker("Type", selection: $type) { ForEach(SourceType.allCases) { Text($0.label).tag($0) } }
-            TextField("Name (optional)", text: $name)
-            TextField(type == .xtream ? "Server URL (http://host:port)" : "Playlist link (.m3u)", text: $url)
-                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            if type == .xtream {
-                TextField("Username", text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Password", text: $pass)
+            Section {
+                Picker("Type", selection: $type) { ForEach(SourceType.allCases) { Text($0.label).tag($0) } }
+                field("Name", "Optional", $name)
+                field(type == .xtream ? "Server" : "Link", type == .xtream ? "http://host:port" : "Playlist link (.m3u)", $url, url: true)
+                if type == .xtream {
+                    field("Username", "Required", $user)
+                    LabeledContent("Password") { SecureField("Required", text: $pass).multilineTextAlignment(.trailing) }
+                }
+                field("Guide", "XMLTV link, optional", $epg, url: true)
             }
-            TextField("Guide (XMLTV) link, optional", text: $epg).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            if let e = error { Text(e).foregroundStyle(DS.live).font(.footnote) }
+            if let e = error { Section { Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(DS.live).font(.footnote) } }
         }
         .navigationTitle(source == nil ? "Add playlist" : "Edit playlist")
         .toolbar {
@@ -109,6 +161,13 @@ struct SourceEditView: View {
         .onAppear {
             guard let s = source else { return }
             name = s.name; type = s.type; url = s.url; user = s.username; pass = s.password; epg = s.epgUrl
+        }
+    }
+
+    private func field(_ label: String, _ prompt: String, _ text: Binding<String>, url: Bool = false) -> some View {
+        LabeledContent(label) {
+            TextField(prompt, text: text).multilineTextAlignment(.trailing)
+                .keyboardType(url ? .URL : .default).textInputAutocapitalization(.never).autocorrectionDisabled()
         }
     }
 

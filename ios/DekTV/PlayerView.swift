@@ -7,6 +7,8 @@ import VLCKitSPM
 final class Router: ObservableObject {
     static let shared = Router()
     @Published var playing: PlayRequest?
+    /// Selected bottom tab (0 Home, 1 Live TV, 2 Sports, 3 Movies, 4 Library).
+    @Published var tab = 0
     func play(_ r: PlayRequest) {
         if let c = r.channel { AppStore.shared.watched(c) }
         playing = r
