@@ -1010,17 +1010,18 @@ private object LogoTone {
             val bmp = (d as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@runCatching false
             val small = android.graphics.Bitmap.createScaledBitmap(bmp, 32, (32 * bmp.height / bmp.width.coerceAtLeast(1)).coerceIn(4, 32), true)
                 .copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-            var sum = 0.0; var weight = 0.0; var opaque = 0; var total = 0
+            var opaque = 0; var white = 0; var total = 0
             for (y in 0 until small.height) for (x in 0 until small.width) {
                 val c = small.getPixel(x, y); total++
                 val a = (c ushr 24) / 255.0
                 if (a < 0.2) continue
                 opaque++
-                val lum = (0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF)) / 255.0
-                sum += lum * a; weight += a
+                val r = ((c shr 16) and 0xFF) / 255.0; val g = ((c shr 8) and 0xFF) / 255.0; val b = (c and 0xFF) / 255.0
+                val lum = 0.299 * r + 0.587 * g + 0.114 * b
+                if (lum > 0.82 && maxOf(r, g, b) - minOf(r, g, b) < 0.18) white++
             }
-            // Mostly-white artwork with a see-through background; logos with their own solid backing stay as they are.
-            weight > 0 && sum / weight > 0.78 && opaque < total * 0.85
+            // A see-through logo with a lot of white in it (CBS, NBC's letters, ABC) vanishes on a light chip.
+            opaque > 0 && white >= opaque * 0.3 && opaque < total * 0.85
         }.getOrDefault(false)
         cache[url] = light
         return light

@@ -168,16 +168,18 @@ final class LogoCache {
         guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var sum = 0.0, weight = 0.0, opaque = 0
+        var opaque = 0, white = 0
         for i in stride(from: 0, to: px.count, by: 4) {
             let a = Double(px[i + 3]) / 255
             if a < 0.2 { continue }
             opaque += 1
             // Premultiplied: divide by alpha to get the real colour.
             let r = Double(px[i]) / 255 / a, g = Double(px[i + 1]) / 255 / a, b = Double(px[i + 2]) / 255 / a
-            sum += (0.299 * r + 0.587 * g + 0.114 * b) * a; weight += a
+            let lum = 0.299 * r + 0.587 * g + 0.114 * b
+            if lum > 0.82 && max(r, g, b) - min(r, g, b) < 0.18 { white += 1 }
         }
-        return weight > 0 && sum / weight > 0.78 && Double(opaque) < Double(w * h) * 0.85
+        // A see-through logo with a lot of white in it (CBS, NBC's letters, ABC) vanishes on a light chip.
+        return opaque > 0 && Double(white) >= Double(opaque) * 0.3 && Double(opaque) < Double(w * h) * 0.85
     }
 }
 
