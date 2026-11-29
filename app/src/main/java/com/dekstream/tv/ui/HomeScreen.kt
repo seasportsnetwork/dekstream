@@ -683,9 +683,16 @@ private fun NetworkBadge(raw: String, modifier: Modifier = Modifier) {
     @Suppress("UNUSED_VARIABLE") val v = com.dekstream.tv.data.NetworkLogos.version
     val logo = remember(raw, v) { com.dekstream.tv.data.NetworkLogos.logo(raw) }
     if (logo != null) {
-        // The network's logo on a light chip (most logos are drawn for light backgrounds).
-        Box(modifier.clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.9f)).padding(horizontal = 3.dp, vertical = 1.5.dp)) {
-            AsyncImage(logo, raw, contentScale = ContentScale.Fit, modifier = Modifier.height(10.dp).widthIn(max = 32.dp))
+        // Most logos are drawn for light backgrounds and sit on a light chip; white logos (CBS, NBC...) get a dark one.
+        var light by remember(logo) { mutableStateOf(LogoTone.isLight(logo)) }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val req = remember(logo) { coil.request.ImageRequest.Builder(ctx).data(logo).allowHardware(false).build() }
+        Box(modifier.clip(RoundedCornerShape(3.dp))
+            .background(if (light == true) Color(0xE6202228) else Color.White.copy(alpha = 0.9f))
+            .then(if (light == true) Modifier.border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(3.dp)) else Modifier)
+            .padding(horizontal = 3.dp, vertical = 1.5.dp)) {
+            AsyncImage(req, raw, contentScale = ContentScale.Fit, modifier = Modifier.height(10.dp).widthIn(max = 32.dp),
+                onSuccess = { st -> if (light == null) light = LogoTone.measure(logo, st.result.drawable) })
         }
         return
     }
@@ -953,5 +960,32 @@ private fun LeaguePicker(current: List<String>?, onDone: () -> Unit) {
             }
             Row(Modifier.padding(top = 16.dp)) { PillButton("Done", { save(); onDone() }, Icons.Default.Check, primary = true) }
         }
+    }
+}
+
+/** Remembers whether a network logo is mostly white (so it needs a dark chip to be seen). */
+private object LogoTone {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    fun isLight(url: String): Boolean? = cache[url]
+    fun measure(url: String, d: android.graphics.drawable.Drawable): Boolean {
+        cache[url]?.let { return it }
+        val light = runCatching {
+            val bmp = (d as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@runCatching false
+            val small = android.graphics.Bitmap.createScaledBitmap(bmp, 32, (32 * bmp.height / bmp.width.coerceAtLeast(1)).coerceIn(4, 32), true)
+                .copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+            var sum = 0.0; var weight = 0.0; var opaque = 0; var total = 0
+            for (y in 0 until small.height) for (x in 0 until small.width) {
+                val c = small.getPixel(x, y); total++
+                val a = (c ushr 24) / 255.0
+                if (a < 0.2) continue
+                opaque++
+                val lum = (0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF)) / 255.0
+                sum += lum * a; weight += a
+            }
+            // Mostly-white artwork with a see-through background; logos with their own solid backing stay as they are.
+            weight > 0 && sum / weight > 0.78 && opaque < total * 0.85
+        }.getOrDefault(false)
+        cache[url] = light
+        return light
     }
 }
