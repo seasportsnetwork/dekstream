@@ -1,4 +1,8 @@
 name: DekTV
+packages:
+  VLCKitSPM:
+    url: https://github.com/tylerjonesio/vlckit-spm
+    exactVersion: 3.6.0
 options:
   bundleIdPrefix: com.seasportsnetwork
   deploymentTarget:
@@ -8,6 +12,8 @@ targets:
     type: application
     platform: iOS
     sources: [DekTV]
+    dependencies:
+      - package: VLCKitSPM
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.seasportsnetwork.dektv
