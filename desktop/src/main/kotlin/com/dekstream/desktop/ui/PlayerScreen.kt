@@ -174,7 +174,7 @@ class Vlc {
                 override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) { length = newLength }
                 override fun error(mediaPlayer: MediaPlayer) { error = "This stream couldn't be played."; buffering = false }
                 override fun finished(mediaPlayer: MediaPlayer) { playing = false }
-                override fun elementaryStreamAdded(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.player.base.TrackType, id: Int) { loadTracks() }
+                override fun elementaryStreamAdded(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) { loadTracks() }
             })
             p.audio().setVolume(volume)
             factory = f; mp = p
