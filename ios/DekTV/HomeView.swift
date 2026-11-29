@@ -22,6 +22,7 @@ struct HomeView: View {
     @State private var openFeature: Feature?
     @State private var showFeature = false
     @State private var showCustomize = false
+    @State private var showAllGames = false
 
     /// One Home section, in whatever order the user arranged them.
     @ViewBuilder private func section(_ sec: HomeSection) -> some View {
@@ -207,7 +208,7 @@ struct HomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         tab("All", league == nil) { league = nil }
-                        ForEach(leagues) { l in tab(l.short, league == l.key) { league = l.key } }
+                        ForEach(leagues) { l in tab(l.short, league == l.key) { league = l.key; showAllGames = false } }
                     }
                 }
                 Button { pickLeagues = true } label: { Image(systemName: "slider.horizontal.3") }.tint(DS.dim)
@@ -218,10 +219,29 @@ struct HomeView: View {
                 if !t.isEmpty || !next.isEmpty || league != nil {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(label(l, today: t, next: next)).font(.caption.weight(.bold)).foregroundStyle(DS.dim)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(t.isEmpty ? Array(next.prefix(league == nil ? 2 : 20)) : t) { g in
-                                    NavigationLink { GameDetailView(game: g) } label: { MiniScore(game: g) }.buttonStyle(.plain)
+                        let list = t.isEmpty ? Array(next.prefix(league == nil ? 2 : 20)) : t
+                        if league == nil {
+                            // All leagues: one sliding row per league.
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(list) { g in
+                                        NavigationLink { GameDetailView(game: g) } label: { MiniScore(game: g) }.buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        } else {
+                            // One league: games stacked down the card.
+                            let shown = showAllGames ? list : Array(list.prefix(6))
+                            VStack(spacing: 8) {
+                                ForEach(shown) { g in
+                                    NavigationLink { GameDetailView(game: g) } label: { MiniScore(game: g, full: true) }.buttonStyle(.plain)
+                                }
+                                if list.count > 6 {
+                                    Button { withAnimation(.easeInOut(duration: 0.25)) { showAllGames.toggle() } } label: {
+                                        Label(showAllGames ? "Show fewer" : "Show all \(list.count) games", systemImage: showAllGames ? "chevron.up" : "chevron.down")
+                                            .font(.footnote.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
+                                    }
+                                    .buttonStyle(.plain).foregroundStyle(DS.accent)
                                 }
                             }
                         }
@@ -467,11 +487,13 @@ struct SpotlightCard: View {
 
 struct MiniScore: View {
     let game: Game
+    var full = false
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
                 row(game.away); row(game.home)
             }
+            if full { Spacer(minLength: 0) }
             VStack(alignment: .trailing, spacing: 3) {
                 Text(game.state == "pre" ? game.start.timeText : game.detail).font(.caption2.weight(.semibold))
                     .foregroundStyle(game.isLive ? DS.live : DS.dim).lineLimit(1)
@@ -479,7 +501,8 @@ struct MiniScore: View {
             }
             .frame(width: 78, alignment: .trailing)
         }
-        .padding(10)
+        .padding(full ? 12 : 10)
+        .frame(maxWidth: full ? .infinity : nil)
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
     private func row(_ t: Team) -> some View {
