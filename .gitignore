@@ -6,3 +6,6 @@ build/
 .DS_Store
 /captures
 *.jks
+
+# VLC is downloaded by CI
+desktop/resources/windows/
