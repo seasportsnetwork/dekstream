@@ -101,8 +101,7 @@ fun FavoritesScreen(state: AppState) {
                     color = DS.TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp),
                 )
                 Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Segmented(listOf("Channels" to Icons.Default.LiveTv, "Teams" to Icons.Default.SportsFootball,
-                        "My Library" to Icons.Default.Bookmark), tab) { tab = it }
+                    Segmented(listOf("Channels" to Icons.Default.LiveTv, "Teams" to Icons.Default.SportsFootball), tab) { tab = it }
                     if (tab == 0 && favs.size > 1) {
                         Spacer(Modifier.width(12.dp))
                         PillButton(if (editing) "Done" else "Reorder", { editing = !editing }, if (editing) Icons.Default.Check else Icons.Default.SwapHoriz, primary = editing)

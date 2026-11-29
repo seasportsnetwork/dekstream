@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarViewWeek
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
@@ -895,31 +897,55 @@ private fun LiveNowCard(c: Channel, onClick: () -> Unit, onFocused: (Program?) -
 @Suppress("unused") private fun unusedSeries(s: Series) = s
 
 
-/** Pick the leagues Home's scores card shows (all, or just the ones you choose). */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** Pick the leagues Home's scores card shows, and their order (arrows move a league up or down). */
 @Composable
 private fun LeaguePicker(current: List<String>?, onDone: () -> Unit) {
     val app = DekStreamApp.instance
     val all = app.sports.allLeagues.filter { !it.racing }
+    val byKey = all.associateBy { it.key }
+    // Order: the saved leagues first (in their order), then the rest.
+    val order = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateListOf<String>().apply {
+            addAll((current.orEmpty().filter { it in byKey }) + all.map { it.key }.filter { it !in current.orEmpty() })
+        }
+    }
     var picked by remember { mutableStateOf(current?.toSet() ?: all.map { it.key }.toSet()) }
-    fun save() { app.prefs.setHomeLeagues(if (picked.size == all.size || picked.isEmpty()) null else all.map { it.key }.filter { it in picked }) }
+    fun save() {
+        val sel = order.filter { it in picked }
+        val isDefault = sel.size == all.size && sel == all.map { it.key }
+        app.prefs.setHomeLeagues(if (sel.isEmpty() || isDefault) null else sel)
+    }
     androidx.compose.ui.window.Dialog(onDismissRequest = { save(); onDone() }) {
-        Column(Modifier.widthIn(max = 640.dp).dialogSheet().padding(24.dp)) {
+        Column(Modifier.widthIn(max = 560.dp).dialogSheet().padding(24.dp)) {
             Text("Leagues on Home", color = DS.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("Pick the leagues the scores card shows. All shows every league with games this week, and the tabs scroll sideways.",
-                color = DS.TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+            Text("OK turns a league on or off; the arrows set the order of the tabs and the All list.",
+                color = DS.TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("All leagues", picked.size == all.size, onClick = { picked = all.map { it.key }.toSet() })
                 Pill("None", picked.isEmpty(), onClick = { picked = emptySet() })
+                Pill("Reset order", false, onClick = { order.clear(); order.addAll(all.map { it.key }) })
             }
-            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                all.forEach { l ->
-                    val on = l.key in picked
-                    Pill(l.name, on, onClick = { picked = if (on) picked - l.key else picked + l.key }, icon = if (on) Icons.Default.Check else null)
+            LazyColumn(Modifier.padding(top = 12.dp).heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(order.size, key = { order[it] }) { i ->
+                    val k = order[i]
+                    val l = byKey[k] ?: return@items
+                    val on = k in picked
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Pill(l.name, on, onClick = { picked = if (on) picked - k else picked + k },
+                            icon = if (on) Icons.Default.Check else null, modifier = Modifier.weight(1f))
+                        val shape = RoundedCornerShape(50)
+                        listOf(Icons.Default.KeyboardArrowUp to -1, Icons.Default.KeyboardArrowDown to 1).forEach { (icon, d) ->
+                            val j = i + d
+                            Box(
+                                Modifier.padding(start = 6.dp).size(36.dp).focusRing(shape).clip(shape).background(DS.Card)
+                                    .tvClickable({ if (j in order.indices) { val t = order[i]; order[i] = order[j]; order[j] = t } }),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(icon, if (d < 0) "Move up" else "Move down", tint = if (j in order.indices) DS.Text else DS.TextDim.copy(alpha = 0.3f)) }
+                        }
+                    }
                 }
             }
-            Row(Modifier.padding(top = 18.dp)) { PillButton("Done", { save(); onDone() }, Icons.Default.Check, primary = true) }
+            Row(Modifier.padding(top = 16.dp)) { PillButton("Done", { save(); onDone() }, Icons.Default.Check, primary = true) }
         }
     }
 }

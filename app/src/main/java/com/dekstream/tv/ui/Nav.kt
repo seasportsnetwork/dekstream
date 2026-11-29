@@ -1,6 +1,7 @@
 package com.dekstream.tv.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CalendarViewWeek
 import androidx.compose.material.icons.filled.Favorite
@@ -33,6 +34,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Guide("Guide", Icons.Default.CalendarViewWeek),
     Movies("Movies", Icons.Default.Movie),
     Series("Series", Icons.Default.Tv),
+    Library("My Library", Icons.Default.Bookmark),
     Sports("Sports", Icons.Default.SportsFootball),
     Multiview("Multiview", Icons.Default.GridView),
     Search("Search", Icons.Default.Search),

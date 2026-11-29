@@ -32,14 +32,27 @@ object NetworkLogos {
         "nesn" to listOf("nesn"), "sny" to listOf("sny", "snynewyork"), "mymi" to listOf("mymichigan", "mymi"),
         "primevideo" to listOf("primevideo", "amazonprime", "amazonprimevideo", "prime"),
         "espnplus" to listOf("espnplus"), "dazn" to listOf("dazn"), "peacock" to listOf("peacock", "nbcpeacock"),
-        "appletv" to listOf("appletv", "mlsseasonpass"), "apple" to listOf("appletv", "mlsseasonpass"), "paramountplus" to listOf("paramountplus", "paramount"),
+        "paramountplus" to listOf("paramountplus"),
         "max" to listOf("max", "hbomax"), "netflix" to listOf("netflix"), "fubo" to listOf("fubosports"),
     )
     private var keys: List<String> = emptyList()
 
+    /** ESPN's abbreviated words, spelled out (e.g. NBA local networks: "FanDuel SN SE" → FanDuel Sports Network Southeast). */
+    private val words = mapOf(
+        "sn" to "sports network", "fdsn" to "fanduel sports network", "net" to "network", "ntwk" to "network", "nw" to "northwest",
+        "ne" to "northeast", "se" to "southeast", "sw" to "southwest", "so" to "south", "no" to "north", "chi" to "chicago",
+        "la" to "los angeles", "ny" to "new york", "sportsnet" to "sportsnet", "&" to "and",
+    )
+
     /** "US: ESPN 2 FHD" → "espn2"; "NFL Network" → "nflnetwork". */
     fun key(name: String): String =
         name.replace(prefix, "").lowercase().replace("+", "plus").replace(noise, " ").replace(Regex("[^a-z0-9]"), "")
+
+    private fun expandedKey(name: String): String =
+        key(name.split(Regex("\\s+")).joinToString(" ") { words[it.lowercase()] ?: it })
+
+    // Streaming services: exact matches only (a loose match picked the wrong logo, e.g. Apple TV).
+    private val exactOnly = setOf("apple", "appletv", "appletvplus", "max", "prime", "primevideo", "peacock", "netflix", "fubo", "paramountplus", "victoryplus")
 
     fun index(channels: List<Channel>) {
         val m = HashMap<String, String>()
@@ -56,10 +69,16 @@ object NetworkLogos {
     fun logo(network: String): String? {
         val k = key(network)
         if (k.length < 2) return null
-        val tries = listOf(k) + aliases[k].orEmpty() + listOfNotNull(
+        if (k in exactOnly) return map[k]
+        val x = expandedKey(network)
+        val tries = (listOf(k, x) + aliases[k].orEmpty() + listOfNotNull(
             if (k.endsWith("net")) k + "work" else null, k.removeSuffix("network").takeIf { it != k }, k + "network",
-        )
+            x.removeSuffix("network").takeIf { it != x }, x.replace("network", "").takeIf { it != x },
+        )).distinct()
         tries.forEach { t -> map[t]?.let { return it } }
+        // Same name with or without the word "network" ("FanDuel Sports Network Southeast" / "FanDuel Sports Southeast").
+        val bare = x.replace("network", "")
+        if (bare.length >= 6) keys.firstOrNull { it.replace("network", "") == bare }?.let { return map[it] }
         // Numbered or longer names ("ESPN+ 01", "DAZN 1", "NHL Network HD 2"): the shortest channel that starts with it.
         for (t in tries) if (t.length >= 3) keys.firstOrNull { it.startsWith(t) && it.length <= t.length + 4 }?.let { return map[it] }
         return null
