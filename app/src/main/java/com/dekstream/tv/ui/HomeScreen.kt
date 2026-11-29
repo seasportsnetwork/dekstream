@@ -193,9 +193,9 @@ fun HomeScreen(state: AppState) {
     val lastChannel = recentIds.firstNotNullOfOrNull { byId[it] }
     val cont = if (showMovies || showSeries) progress.values.sortedByDescending { it.updatedAt } else emptyList()
     // Glass backdrop: start Home on the first thing worth watching until something gets focus.
-    LaunchedEffect(cont.firstOrNull()?.poster, topMovies?.items?.firstOrNull()?.poster, topSeries?.items?.firstOrNull()?.cover) {
+    LaunchedEffect(cont.firstOrNull()?.poster, topMovies.valueOrNull()?.items?.firstOrNull()?.poster, topSeries.valueOrNull()?.items?.firstOrNull()?.cover) {
         if (Ambient.image == null) Ambient.image = cont.firstOrNull()?.poster
-            ?: topMovies?.items?.firstOrNull()?.poster ?: topSeries?.items?.firstOrNull()?.cover
+            ?: topMovies.valueOrNull()?.items?.firstOrNull()?.poster ?: topSeries.valueOrNull()?.items?.firstOrNull()?.cover
     }
     val myList by app.prefs.myList.collectAsState()
     val librarySort by app.prefs.librarySort.collectAsState()
