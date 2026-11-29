@@ -43,6 +43,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bedtime
@@ -604,97 +613,164 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
 
         // ---------- Controls overlay ----------
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize()) {
-                // Top bar
+            val favIds by (app.session?.prefs?.favorites ?: kotlinx.coroutines.flow.MutableStateFlow(emptySet())).collectAsState()
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val wide = maxWidth >= 720.dp
+                // Dim the picture top and bottom so the text reads.
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                    0f to Color(0xB3000000), 0.25f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color(0xF0000000))))
+
+                // Top: back on the left; sleep timer and options on the right.
                 Row(
-                    Modifier.align(Alignment.TopStart).fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color(0xE6000000), Color.Transparent)))
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 28.dp, vertical = 22.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CtrlButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { onExit() }
-                    current.channel?.let { ch -> HSpacer(12.dp); ChannelLogo(ch.icon, 44.dp) }
-                    Column(Modifier.padding(horizontal = 14.dp).weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(current.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                            if (current.isLive) { HSpacer(10.dp); LiveBadge() }
-                            quality.forEachIndexed { i, q -> HSpacer(if (i == 0) 10.dp else 6.dp); QualityBadge(q, primary = i == 0) }
-                        }
-                        val sub = if (current.isLive) nowProg?.let { "${it.title} · ${minutesLeft(it)} left" } else current.subtitle
-                        sub?.let { Text(it, color = DS.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    }
+                    Spacer(Modifier.weight(1f))
                     if (sleepAt > 0) {
                         val mins = ((sleepAt - System.currentTimeMillis()) / 60_000).coerceAtLeast(0) + 1
-                        Text("Sleep in ${mins}m", color = Color.White, fontSize = 12.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x55FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp))
-                        HSpacer(8.dp)
+                        Text("Sleep in ${mins}m", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 12.dp, vertical = 6.dp))
+                        HSpacer(10.dp)
                     }
+                    if (current.isLive && zapList.size > 1) {
+                        CtrlButton(Icons.Default.KeyboardArrowUp, "Channel up") { zap(-1); touch++ }
+                        HSpacer(10.dp)
+                        CtrlButton(Icons.Default.KeyboardArrowDown, "Channel down") { zap(1); touch++ }
+                        HSpacer(10.dp)
+                    }
+                    CtrlButton(Icons.Default.MoreHoriz, "Options") { showOptions = true }
                 }
 
-                // Bottom bar
-                Column(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE000000))))
-                        .padding(horizontal = 24.dp, vertical = 18.dp),
-                ) {
-                    if (!current.isLive || isLiveWindow) {
-                        SeekBar(
-                            position = position, duration = duration,
-                            onSeek = { player.seekTo(it); touch++ },
-                            onStep = { d -> if (d > 0) player.seekForward() else player.seekBack(); touch++ },
-                        )
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                            Text(fmtDuration(position), color = DS.TextDim, fontSize = 12.sp)
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                if (isLiveWindow) (if (behindLive > 15_000) "-" + fmtDuration(behindLive) else "LIVE") else fmtDuration(duration),
-                                color = if (isLiveWindow && behindLive <= 15_000) DS.Live else DS.TextDim, fontSize = 12.sp,
-                            )
-                        }
-                    } else if (nowProg != null) {
-                        // Plain live stream: show programme progress instead of a seek bar.
-                        val f = ((System.currentTimeMillis() - nowProg.startMs).toFloat() / (nowProg.endMs - nowProg.startMs)).coerceIn(0f, 1f)
-                        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x44FFFFFF))) {
-                            Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(DS.Accent))
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                            Text(fmtTime(nowProg.startMs), color = DS.TextDim, fontSize = 12.sp)
-                            Spacer(Modifier.weight(1f))
-                            nextProg?.let { Text("Next: ${it.title} · ${fmtTime(it.startMs)}", color = DS.TextDim, fontSize = 12.sp, maxLines = 1) }
-                            Spacer(Modifier.weight(1f))
-                            Text(fmtTime(nowProg.endMs), color = DS.TextDim, fontSize = 12.sp)
+                // Bottom: what's playing on the left, buttons on the right, progress underneath.
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 28.dp, vertical = 22.dp)) {
+                    val info: @Composable (Modifier) -> Unit = { m ->
+                        Column(m) {
+                            val ch = current.channel
+                            if (ch != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (ch.icon != null) {
+                                        Box(Modifier.height(36.dp).widthIn(min = 52.dp, max = 72.dp).clip(RoundedCornerShape(8.dp))
+                                            .background(Color.White.copy(alpha = 0.92f)).padding(horizontal = 6.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+                                            AsyncImage(ch.icon, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                                        }
+                                        HSpacer(10.dp)
+                                    }
+                                    Text(ch.name, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            } else current.subtitle?.let {
+                                Text(it, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            val title = if (current.isLive) nowProg?.title ?: current.title else current.title
+                            Text(title, color = Color.White, fontSize = if (wide) 34.sp else 26.sp, fontWeight = FontWeight.Bold, lineHeight = if (wide) 38.sp else 30.sp,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                            val desc = if (current.isLive) nowProg?.description else null
+                            if (!desc.isNullOrBlank()) {
+                                Text(desc, color = Color.White.copy(alpha = 0.82f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                            }
+                            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (current.isLive) LiveBadge()
+                                quality.forEachIndexed { i, q -> QualityBadge(q, primary = i == 0) }
+                                if (isCatchup) QualityBadge("CATCH-UP", primary = false)
+                            }
                         }
                     }
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (current.isLive && zapList.size > 1) CtrlButton(Icons.AutoMirrored.Filled.FormatListBulleted, "Channels") { showChannels = true }
-                        prevChannel?.let { pc -> if (current.isLive) PillButton(Icons.Default.SwapHoriz, "Back to ${pc.name.take(18)}") { switchTo(pc) } }
-                        CtrlButton(Icons.Default.Replay10, "Back 10 seconds") { player.seekBack(); touch++ }
-                        CtrlButton(
-                            if (playing && player.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            if (player.playWhenReady) "Pause" else "Play",
-                            big = true, focus = playFocus,
-                        ) {
-                            if (player.playWhenReady) {
-                                player.pause()
-                                if (current.isLive && !player.isCurrentMediaItemSeekable)
-                                    notice = "This stream can't be paused or rewound. In Settings, set Live TV stream format to HLS to pause live TV."
-                            } else player.play()
-                            playing = player.playWhenReady; touch++
+                    val buttons: @Composable () -> Unit = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            prevChannel?.let { pc -> if (current.isLive) PillButton(Icons.Default.SwapHoriz, "Back to ${pc.name.take(16)}") { switchTo(pc) } }
+                            if (isLiveWindow && behindLive > 15_000) PillButton(Icons.Default.LiveTv, "Go live") { player.seekToDefaultPosition(); touch++ }
+                            if (canStartOver) PillButton(Icons.Default.History, "Start over") { startOver() }
+                            if (isCatchup) PillButton(Icons.Default.LiveTv, "Back to live") { backToLive() }
+                            if (!current.isLive || isLiveWindow) CtrlButton(Icons.Default.Replay10, "Back 10 seconds") { player.seekBack(); touch++ }
+                            CtrlButton(
+                                if (playing && player.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                if (player.playWhenReady) "Pause" else "Play",
+                                big = true, focus = playFocus,
+                            ) {
+                                if (player.playWhenReady) {
+                                    player.pause()
+                                    if (current.isLive && !player.isCurrentMediaItemSeekable)
+                                        notice = "This stream can't be paused or rewound. In Settings, set Live TV stream format to HLS to pause live TV."
+                                } else player.play()
+                                playing = player.playWhenReady; touch++
+                            }
+                            if (!current.isLive || isLiveWindow) CtrlButton(Icons.Default.Forward10, "Forward 10 seconds") { player.seekForward(); touch++ }
+                            // The pill: favourite, channels, audio & subtitles, sleep, picture size.
+                            Row(
+                                Modifier.height(56.dp).clip(RoundedCornerShape(28.dp)).background(Color.White.copy(alpha = 0.12f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp)).padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                val ch = current.channel
+                                if (current.isLive && ch != null) {
+                                    val fav = ch.streamId in favIds
+                                    CtrlButton(if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (fav) "Remove from favorites" else "Add to favorites",
+                                        flat = true, tint = if (fav) DS.Accent else null) {
+                                        app.session?.prefs?.toggleFavorite(ch.streamId); touch++
+                                    }
+                                }
+                                if (current.isLive && zapList.size > 1) CtrlButton(Icons.AutoMirrored.Filled.FormatListBulleted, "Channels", flat = true) { showChannels = true }
+                                CtrlButton(Icons.Default.Subtitles, "Audio & subtitles", flat = true) { showOptions = true }
+                                CtrlButton(Icons.Default.Bedtime, "Sleep timer", flat = true) { showOptions = true }
+                                CtrlButton(Icons.Default.AspectRatio, "Picture size: ${resizeModes[resizeIdx].second}", flat = true) {
+                                    resizeIdx = (resizeIdx + 1) % resizeModes.size; app.channelMemory.setResize(current.channel?.streamId, resizeIdx); touch++
+                                }
+                            }
                         }
-                        CtrlButton(Icons.Default.Forward10, "Forward 10 seconds") { player.seekForward(); touch++ }
-                        if (isLiveWindow && behindLive > 15_000) PillButton(Icons.Default.LiveTv, "Go live") { player.seekToDefaultPosition(); touch++ }
-                        if (canStartOver) PillButton(Icons.Default.History, "Start over") { startOver() }
-                        if (isCatchup) PillButton(Icons.Default.LiveTv, "Back to live") { backToLive() }
-                        Spacer(Modifier.weight(1f))
-                        CtrlButton(Icons.Default.Subtitles, "Audio & subtitles") { showOptions = true }
-                        CtrlButton(Icons.Default.Bedtime, "Sleep timer") { showOptions = true }
-                        CtrlButton(Icons.Default.AspectRatio, "Picture size: ${resizeModes[resizeIdx].second}") {
-                            resizeIdx = (resizeIdx + 1) % resizeModes.size; app.channelMemory.setResize(current.channel?.streamId, resizeIdx); touch++
+                    }
+                    if (wide) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            info(Modifier.weight(1f).padding(end = 24.dp))
+                            buttons()
+                        }
+                    } else {
+                        info(Modifier.fillMaxWidth())
+                        Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) { buttons() }
+                    }
+
+                    // Progress
+                    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                        if (!current.isLive || isLiveWindow) {
+                            SeekBar(
+                                position = position, duration = duration,
+                                onSeek = { player.seekTo(it); touch++ },
+                                onStep = { d -> if (d > 0) player.seekForward() else player.seekBack(); touch++ },
+                            )
+                            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(fmtDuration(position), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                                Spacer(Modifier.weight(1f))
+                                if (current.isLive) nextProg?.let {
+                                    Text("${fmtTime(it.startMs)} – ${it.title}", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    HSpacer(16.dp)
+                                }
+                                Text(
+                                    if (isLiveWindow) (if (behindLive > 15_000) "-" + fmtDuration(behindLive) else "● LIVE")
+                                    else "-" + fmtDuration((duration - position).coerceAtLeast(0)),
+                                    color = if (isLiveWindow && behindLive <= 15_000) DS.Live else Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        } else if (nowProg != null) {
+                            val f = ((System.currentTimeMillis() - nowProg.startMs).toFloat() / (nowProg.endMs - nowProg.startMs)).coerceIn(0f, 1f)
+                            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x44FFFFFF))) {
+                                Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(Color.White))
+                            }
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(fmtTime(nowProg.startMs), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                                HSpacer(10.dp)
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(DS.Live))
+                                Text(" LIVE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                HSpacer(10.dp)
+                                Text(fmtTime(nowProg.endMs), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                                Spacer(Modifier.weight(1f))
+                                nextProg?.let { Text("${fmtTime(it.startMs)} – ${it.title}", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }
+                        } else if (current.isLive) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(DS.Live))
+                                Text(" LIVE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -741,26 +817,29 @@ fun minutesLeft(p: Program): String {
 }
 
 @Composable
-private fun CtrlButton(icon: ImageVector, label: String, big: Boolean = false, focus: FocusRequester? = null, onClick: () -> Unit) {
+private fun CtrlButton(icon: ImageVector, label: String, big: Boolean = false, focus: FocusRequester? = null,
+                       flat: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val size = if (big) 50.dp else 38.dp
+    val size = when { big -> 64.dp; flat -> 46.dp; else -> 48.dp }
     Box(
         Modifier
             .size(size)
             .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
             .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer { val sc = if (focused) 1.08f else 1f; scaleX = sc; scaleY = sc }
             .clip(CircleShape)
             .background(
                 when {
                     focused -> Color.White
-                    big -> Color.White.copy(alpha = 0.16f)
-                    else -> Color.Transparent
+                    flat -> Color.Transparent
+                    else -> Color.White.copy(alpha = 0.14f)
                 }
             )
+            .then(if (!flat && !focused) Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = if (focused) Color.Black else Color.White.copy(alpha = 0.92f), modifier = Modifier.size(if (big) 28.dp else 22.dp))
+        Icon(icon, label, tint = if (focused) Color.Black else tint ?: Color.White.copy(alpha = 0.95f), modifier = Modifier.size(if (big) 32.dp else 24.dp))
     }
 }
 
@@ -768,12 +847,12 @@ private fun CtrlButton(icon: ImageVector, label: String, big: Boolean = false, f
 private fun PillButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(
-        Modifier.height(32.dp).onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(16.dp))
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f)).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.height(44.dp).onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(22.dp))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.14f)).clickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(16.dp))
-        Text("  $label", color = if (focused) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text("  $label", color = if (focused) Color.Black else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

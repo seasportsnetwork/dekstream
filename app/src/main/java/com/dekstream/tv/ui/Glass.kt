@@ -41,7 +41,7 @@ object Ambient {
  * Blur by shrinking: the art is decoded at a tiny size, box-blurred, then stretched over the screen. Works on
  * Android 11 (the Shield), where Compose's real blur does nothing, and costs almost nothing.
  */
-private class SoftBlur : Transformation {
+internal class SoftBlur : Transformation {
     override val cacheKey = "softblur-v1"
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val w = 64
@@ -80,7 +80,7 @@ private class SoftBlur : Transformation {
     }
 }
 
-private val softBlur = SoftBlur()
+internal val softBlur = SoftBlur()
 
 @OptIn(FlowPreview::class)
 @Composable

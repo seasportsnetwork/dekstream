@@ -198,6 +198,12 @@ fun HomeScreen(state: AppState) {
             ?: topMovies.valueOrNull()?.items?.firstOrNull()?.poster ?: topSeries.valueOrNull()?.items?.firstOrNull()?.cover
     }
     val myList by app.prefs.myList.collectAsState()
+    var featIdx by remember { mutableIntStateOf(0) }
+    val featured = remember(topMovies, topSeries, showMovies, showSeries) {
+        val sm = if (showSeries) topSeries.valueOrNull()?.items.orEmpty().take(4).mapIndexed { i, x -> Featured.Show(x, i + 1) } else emptyList()
+        val mm = if (showMovies) topMovies.valueOrNull()?.items.orEmpty().take(4).mapIndexed { i, x -> Featured.Movie(x, i + 1) } else emptyList()
+        (0 until maxOf(sm.size, mm.size)).flatMap { k -> listOfNotNull(sm.getOrNull(k), mm.getOrNull(k)) }
+    }
     val librarySort by app.prefs.librarySort.collectAsState()
     // Long-press menus for posters and Continue watching cards.
     var menuTitle by remember { mutableStateOf<com.dekstream.tv.data.SavedTitle?>(null) }
@@ -270,6 +276,19 @@ fun HomeScreen(state: AppState) {
                 }
             }
 
+            // ---- Featured movies & series (wide screens, when Movies/Series are on Home) ----
+            if (wide && featured.isNotEmpty()) item(key = "featured") {
+                val f = featured[featIdx.coerceIn(0, featured.size - 1)]
+                FeaturedHeader(
+                    featured, featIdx.coerceIn(0, featured.size - 1), myList.any { it.kind == f.saved.kind && it.id == f.saved.id },
+                    onIndex = { featIdx = it },
+                    onPlay = { x -> if (x is Featured.Movie) state.play(repo.vodRequest(x.v)) },
+                    onOpen = { x -> if (x is Featured.Movie) state.push(Route.MovieDetail(x.v)) else if (x is Featured.Show) state.push(Route.SeriesDetail(x.s)) },
+                    onSave = { x -> app.prefs.toggleMyList(x.saved) },
+                    modifier = Modifier.padding(horizontal = pad).padding(top = 20.dp),
+                )
+            }
+
             // ---- Spotlight + scores ----
             if (HomeLayout.shows("spotlight")) item {
                 val spotlight: @Composable (Modifier) -> Unit = { m ->
@@ -314,10 +333,19 @@ fun HomeScreen(state: AppState) {
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = pad)) {
                             items(favChannels.distinctBy { it.streamId }, key = { "f" + it.streamId }) { c ->
-                                Box(Modifier.width(290.dp)) { FavChannelTile(c, onClick = { playLive(c, favChannels) }, onLongClick = null, preset = nowOf(c)) }
+                                ChannelArtCard(c, nowOf(c), if (wide) 300.dp else 240.dp, onClick = { playLive(c, favChannels) })
                             }
                         }
                     }
+                }
+            }
+
+            // ---- Now & next on your channels ----
+            if (HomeLayout.shows("favorites") && favChannels.isNotEmpty()) {
+                item(key = "nn-h") { SectionHeader("Now & next", "On your channels", onSeeAll = { state.tab = Tab.Guide }, modifier = Modifier.padding(horizontal = pad)) }
+                items(favChannels.distinctBy { it.streamId }.take(5), key = { "nn" + it.streamId }) { c ->
+                    NowNextStrip(c, nowOf(c), nextOf(c), onClick = { playLive(c, favChannels) },
+                        modifier = Modifier.padding(horizontal = pad).padding(bottom = 10.dp))
                 }
             }
 
@@ -346,7 +374,7 @@ fun HomeScreen(state: AppState) {
                 }
                 item(key = "cr-" + cat.id) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = pad)) {
-                        items(list.distinctBy { it.streamId }, key = { "c" + cat.id + "-" + it.streamId }) { c -> ChannelNowTile(c, nowOf(c)) { playLive(c, list) } }
+                        items(list.distinctBy { it.streamId }, key = { "c" + cat.id + "-" + it.streamId }) { c -> ChannelArtCard(c, nowOf(c), 240.dp, onClick = { playLive(c, list) }) }
                     }
                 }
             }
