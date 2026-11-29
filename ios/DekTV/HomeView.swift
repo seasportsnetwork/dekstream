@@ -39,6 +39,7 @@ struct HomeView: View {
             }
             .refreshable { await catalog.ensure(store.active, force: true); await loadScores() }
             .navigationTitle("DekTV")
+            .glassBackdrop()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button { showSearch = true } label: { Image(systemName: "magnifyingglass") } }
                 ToolbarItem(placement: .topBarTrailing) { Button { showSettings = true } label: { Image(systemName: "gearshape") } }
@@ -102,7 +103,7 @@ struct HomeView: View {
             }
         }
         .padding(14)
-        .background(DS.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glassCard(18)
         .padding(.horizontal)
     }
 
@@ -151,6 +152,7 @@ struct HomeView: View {
         let ts = await Task.detached { matchPopular(s.titles, series, limit: 10, name: { $0.name }, hasArt: { $0.cover != nil }) }.value
         topMovies = (m.thisWeek, tm)
         topSeries = (s.thisWeek, ts)
+        if Ambient.shared.image == nil { Ambient.shared.show(resumeList.first?.poster ?? tm.first?.poster ?? ts.first?.cover) }
     }
 
     // MARK: rows
@@ -292,7 +294,7 @@ struct SpotlightCard: View {
                     Spacer()
                     teamView(game.home)
                 }
-                if let b = game.broadcasts.first { Text(b).font(.caption.weight(.semibold)).opacity(0.85) }
+                if let b = game.broadcasts.first { NetworkBadge(name: b) }
             }
             .foregroundStyle(.white)
             .padding(18)
@@ -321,7 +323,7 @@ struct MiniScore: View {
             VStack(alignment: .trailing, spacing: 3) {
                 Text(game.state == "pre" ? game.start.timeText : game.detail).font(.caption2.weight(.semibold))
                     .foregroundStyle(game.isLive ? DS.live : DS.dim).lineLimit(1)
-                if let b = game.broadcasts.first { NetworkLabel(name: b) }
+                if let b = game.broadcasts.first { NetworkBadge(name: b) }
             }
             .frame(width: 78, alignment: .trailing)
         }
@@ -354,7 +356,7 @@ struct NowCard: View {
         }
         .padding(12)
         .frame(width: 220)
-        .background(DS.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassCard(14)
     }
 }
 

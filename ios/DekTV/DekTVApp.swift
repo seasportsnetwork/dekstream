@@ -38,6 +38,7 @@ struct RootView: View {
             }
         }
         .task(id: store.active?.id) { await catalog.ensure(store.active) }
+        .onReceive(catalog.$channels) { NetworkLogos.shared.index($0) }
         .fullScreenCover(item: $router.playing) { r in
             PlayerScreen(request: r).environmentObject(catalog).environmentObject(store)
         }

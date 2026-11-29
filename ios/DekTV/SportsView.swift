@@ -51,6 +51,7 @@ struct SportsView: View {
                 .refreshable { await load() }
             }
             .navigationTitle("Sports")
+            .glassBackdrop()
             .task(id: "\(league.key)-\(dayOffset)") { await load() }
             .onAppear { if !leagues.contains(league), let f = leagues.first { league = f } }
         }
@@ -74,7 +75,7 @@ struct GameRow: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(game.state == "pre" ? game.start.timeText : game.detail).font(.caption.weight(.semibold))
                     .foregroundStyle(game.isLive ? DS.live : DS.dim)
-                if let b = game.broadcasts.first { NetworkLabel(name: b) }
+                if let b = game.broadcasts.first { NetworkBadge(name: b) }
             }
         }
         .padding(.vertical, 4)
@@ -109,40 +110,60 @@ struct GameDetailView: View {
             }
         }
         .navigationTitle("\(game.away.abbr) @ \(game.home.abbr)")
+        .glassBackdrop()
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-/// Which leagues Home's scores card and Sports show.
+/// Which leagues Home's scores card and Sports show, and in what order (drag the handles).
 struct LeaguePicker: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @State private var order: [String] = []
     @State private var picked: Set<String> = []
     var body: some View {
         List {
             Section {
                 Button("All leagues") { picked = Set(League.all.map(\.key)) }
                 Button("None") { picked = [] }
+                Button("Reset order") { order = League.all.map(\.key) }
             }
-            Section("Leagues") {
-                ForEach(League.all) { l in
-                    Button {
-                        if picked.contains(l.key) { picked.remove(l.key) } else { picked.insert(l.key) }
-                    } label: {
-                        HStack { Text(l.name).foregroundStyle(.primary); Spacer(); if picked.contains(l.key) { Image(systemName: "checkmark").foregroundStyle(DS.accent) } }
+            Section {
+                ForEach(order, id: \.self) { k in
+                    if let l = League.byKey(k) {
+                        Button {
+                            if picked.contains(k) { picked.remove(k) } else { picked.insert(k) }
+                        } label: {
+                            HStack {
+                                Image(systemName: picked.contains(k) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(picked.contains(k) ? DS.accent : DS.dim)
+                                Text(l.name).foregroundStyle(.primary)
+                                Spacer()
+                                Text(l.short).font(.caption).foregroundStyle(DS.dim)
+                            }
+                        }
                     }
                 }
-            }
+                .onMove { order.move(fromOffsets: $0, toOffset: $1) }
+            } header: { Text("Leagues") } footer: { Text("Drag the handles to change the order on Home and in Sports.") }
         }
+        .environment(\.editMode, .constant(.active))
         .navigationTitle("Leagues")
+        .glassBackdrop()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") {
-                    store.homeLeagues = picked.count == League.all.count || picked.isEmpty ? nil : League.all.map(\.key).filter { picked.contains($0) }
+                    let chosen = order.filter { picked.contains($0) }
+                    let isDefault = chosen == League.all.map(\.key)
+                    store.homeLeagues = chosen.isEmpty || isDefault ? nil : chosen
                     dismiss()
                 }
             }
         }
-        .onAppear { picked = Set(store.homeLeagues ?? League.all.map(\.key)) }
+        .onAppear {
+            let saved = store.homeLeagues ?? League.all.map(\.key)
+            order = saved + League.all.map(\.key).filter { !saved.contains($0) }
+            picked = Set(saved)
+        }
     }
 }

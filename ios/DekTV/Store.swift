@@ -16,6 +16,10 @@ final class AppStore: ObservableObject {
     @Published var lightMode: Bool { didSet { d.set(lightMode, forKey: "light") } }
     @Published var homeLeagues: [String]? { didSet { d.set(homeLeagues, forKey: "homeLeagues") } }
     @Published var librarySort: Int { didSet { d.set(librarySort, forKey: "librarySort") } }
+    /// Glass look: blurred art behind every screen and frosted cards (dark mode).
+    @Published var glass: Bool { didSet { d.set(glass, forKey: "glass") } }
+    /// My Library filter: 0 all, 1 movies, 2 series.
+    @Published var libraryKind: Int { didSet { d.set(libraryKind, forKey: "libraryKind") } }
     @Published var showMoviesOnHome: Bool { didSet { d.set(showMoviesOnHome, forKey: "homeMovies") } }
 
     // Per playlist
@@ -32,6 +36,8 @@ final class AppStore: ObservableObject {
         lightMode = d.bool(forKey: "light")
         homeLeagues = d.stringArray(forKey: "homeLeagues")
         librarySort = d.integer(forKey: "librarySort")
+        glass = d.object(forKey: "glass") as? Bool ?? true
+        libraryKind = d.integer(forKey: "libraryKind")
         showMoviesOnHome = d.object(forKey: "homeMovies") as? Bool ?? true
         sources = load("sources") ?? []
         activeId = d.string(forKey: "active") ?? sources.first?.id
@@ -90,6 +96,14 @@ final class AppStore: ObservableObject {
         case 2: return library.sorted { ($0.kind == "movie" ? 0 : 1, -$0.addedAt) < ($1.kind == "movie" ? 0 : 1, -$1.addedAt) }
         case 3: return library.sorted { ($0.kind == "series" ? 0 : 1, -$0.addedAt) < ($1.kind == "series" ? 0 : 1, -$1.addedAt) }
         default: return library.sorted { $0.addedAt > $1.addedAt }
+        }
+    }
+
+    var filteredLibrary: [SavedTitle] {
+        switch libraryKind {
+        case 1: return sortedLibrary.filter { $0.kind == "movie" }
+        case 2: return sortedLibrary.filter { $0.kind == "series" }
+        default: return sortedLibrary
         }
     }
 

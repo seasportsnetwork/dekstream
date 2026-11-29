@@ -52,6 +52,7 @@ struct MoviesView: View {
                 }
             }
             .navigationTitle(series ? "Series" : "Movies")
+            .glassBackdrop()
             .searchable(text: $query, prompt: series ? "Search series" : "Search movies")
             .task(id: "\(series)-\(store.active?.id ?? "")") { await loadCats() }
             .task(id: "\(series)-\(cat?.id ?? "")") { await loadItems() }
@@ -118,6 +119,9 @@ struct MovieDetailView: View {
         }
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .glassBackdrop()
+        .onAppear { Ambient.shared.show(vod.poster) }
+        .onChange(of: extras?.backdrop) { b in Ambient.shared.show(b) }
         .task {
             info = try? await catalog.provider?.vodInfo(vod)
             extras = await TMDB.extras(tv: false, tmdbId: info?.tmdbId, title: titleKey(vod.name).0.isEmpty ? vod.name : cleanTitle(vod.name),
@@ -210,6 +214,9 @@ struct SeriesDetailView: View {
         }
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .glassBackdrop()
+        .onAppear { Ambient.shared.show(series.cover) }
+        .onChange(of: extras?.backdrop) { b in Ambient.shared.show(b) }
         .task {
             info = try? await catalog.provider?.seriesInfo(series)
             if let first = info?.seasons.keys.sorted().first, info?.seasons[season] == nil { season = first }
@@ -420,6 +427,7 @@ struct GenreView: View {
             .padding(.vertical)
         }
         .navigationTitle(genre.name)
+        .glassBackdrop()
         .task { await load() }
     }
 

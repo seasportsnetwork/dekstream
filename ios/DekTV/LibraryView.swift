@@ -19,6 +19,7 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Library")
+            .glassBackdrop()
         }
     }
 
@@ -27,6 +28,18 @@ struct LibraryView: View {
             if store.library.isEmpty {
                 EmptyState(icon: "bookmark", title: "Nothing saved yet", message: "Long-press any movie or series and choose Add to My Library, or tap + on its page.")
             } else {
+                HStack(spacing: 8) {
+                        ForEach(Array(["All", "Movies", "Series"].enumerated()), id: \.offset) { i, name in
+                            Button { store.libraryKind = i } label: {
+                                Text(name).font(.footnote.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 7)
+                                    .background(store.libraryKind == i ? Color.primary : DS.card, in: Capsule())
+                                    .foregroundStyle(store.libraryKind == i ? Color(uiColor: .systemBackground) : .primary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
+                }
+                .padding(.horizontal)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Text("Sort").font(.footnote).foregroundStyle(DS.dim)
@@ -42,7 +55,7 @@ struct LibraryView: View {
                     .padding(.horizontal)
                 }
                 LazyVGrid(columns: cols, spacing: 18) {
-                    ForEach(store.sortedLibrary) { t in
+                    ForEach(store.filteredLibrary) { t in
                         NavigationLink { titleDestination(t) } label: {
                             PosterCard(title: cleanTitle(t.name), image: t.poster, width: 108, progress: t.kind == "movie" ? store.resume["vod:\(t.itemId)"]?.fraction : nil)
                         }
@@ -159,6 +172,7 @@ struct SearchView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Search")
+        .glassBackdrop()
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Channels, shows, movies")
         .task(id: q) {
             guard let t = q.nilIfBlank?.lowercased(), t.count >= 2 else { movies = []; shows = []; return }

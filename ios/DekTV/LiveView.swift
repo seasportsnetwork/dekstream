@@ -48,6 +48,7 @@ struct LiveView: View {
                 }
             }
             .navigationTitle("Live TV")
+            .glassBackdrop()
             .searchable(text: $query, prompt: "Channels and shows")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

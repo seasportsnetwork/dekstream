@@ -54,6 +54,7 @@ struct SettingsView: View {
 
             Section("Appearance & content") {
                 Toggle("Light mode", isOn: $store.lightMode)
+                Toggle("Glass look", isOn: $store.glass)
                 Toggle("Show adult content", isOn: $store.showAdult)
             }
 
@@ -62,6 +63,7 @@ struct SettingsView: View {
             } footer: { Text("DekTV for iPhone. New versions are published on GitHub as DekTV.ipa.") }
         }
         .navigationTitle("Settings")
+        .glassBackdrop()
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .sheet(item: $editing) { s in NavigationStack { SourceEditView(source: s) } }
         .sheet(isPresented: $adding) { NavigationStack { SourceEditView(source: nil) } }
