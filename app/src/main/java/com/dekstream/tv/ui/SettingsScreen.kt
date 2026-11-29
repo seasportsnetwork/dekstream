@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Devices
@@ -162,6 +163,20 @@ fun SettingsScreen(state: AppState) {
         Card {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var guideMsg by remember { mutableStateOf<String?>(null) }
+            val epg = app.epg
+            NavRow(Icons.Default.Schedule, "Refresh TV guide",
+                guideMsg ?: epg.updatedAt.takeIf { it > 0 }?.let {
+                    "Updated " + android.text.format.DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), 60_000L) + " · refreshes by itself every 30 minutes"
+                } ?: "Download the latest listings from your provider") {
+                session.repo.clearEpgCache()
+                guideMsg = if (epg.refreshNow()) "Updating the guide…" else "The guide will load the next time you open Guide"
+                scope.launch {
+                    kotlinx.coroutines.delay(1500)
+                    while (epg.isRefreshing) kotlinx.coroutines.delay(500)
+                    guideMsg = "Guide updated just now"
+                }
+            }
             NavRow(Icons.Default.SystemUpdate, "Check for updates",
                 Updater.status ?: "Current version v${BuildConfig.VERSION_NAME}") {
                 scope.launch { if (Updater.check(ctx, manual = true) != null) Updater.dismissed = false }

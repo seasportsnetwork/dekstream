@@ -31,6 +31,18 @@ class EpgIndex(private val http: OkHttpClient, private val cacheDir: java.io.Fil
     private val lock = Mutex()
     private var loadedAt = 0L
     private var loadedFor: String? = null
+    @Volatile private var lastUrls: List<String> = emptyList()
+    /** When the guide was last downloaded (0 = never). */
+    val updatedAt: Long get() = loadedAt
+    val isRefreshing: Boolean get() = refreshing
+
+    /** Downloads the guide again now (Settings › Refresh TV guide). False if no guide has been loaded yet. */
+    fun refreshNow(): Boolean {
+        val key = loadedFor ?: return false
+        if (lastUrls.isEmpty()) return false
+        refreshInBackground(key, lastUrls)
+        return true
+    }
     @Volatile private var byChannel: Map<String, List<Entry>> = emptyMap()
     /** Normalised channel display-name -> guide id, for playlists without tvg-id. */
     @Volatile private var byName: Map<String, String> = emptyMap()
@@ -68,6 +80,7 @@ class EpgIndex(private val http: OkHttpClient, private val cacheDir: java.io.Fil
     suspend fun ensure(key: String, urls: List<String>): Map<String, List<Entry>> = withContext(Dispatchers.IO) { ensureIo(key, urls) }
 
     private suspend fun ensureIo(key: String, urls: List<String>): Map<String, List<Entry>> {
+        lastUrls = urls
         lock.withLock {
             if (loadedFor == key && byChannel.isNotEmpty()) {
                 // Stale but usable: answer now, refresh quietly in the background.
