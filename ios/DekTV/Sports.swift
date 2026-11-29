@@ -26,7 +26,7 @@ struct League: Identifiable, Hashable {
     static func byKey(_ k: String) -> League? { all.first { $0.key == k } }
 }
 
-struct Team: Hashable { let name: String; let short: String; let abbr: String; let logo: String?; let score: String?; let record: String? }
+struct Team: Hashable { let name: String; let short: String; let abbr: String; let logo: String?; let score: String?; let record: String?; var color: String? = nil }
 
 struct Game: Identifiable, Hashable {
     let id: String
@@ -58,7 +58,7 @@ enum Sports {
             func team(_ side: String) -> Team? {
                 guard let c = teams.first(where: { $0.str("homeAway") == side }), let t = c.dict("team") else { return nil }
                 return Team(name: t.str("displayName") ?? "", short: t.str("shortDisplayName") ?? t.str("name") ?? "", abbr: t.str("abbreviation") ?? "",
-                            logo: t.str("logo"), score: c.str("score"), record: c.arr("records").first?.str("summary"))
+                            logo: t.str("logo"), score: c.str("score"), record: c.arr("records").first?.str("summary"), color: t.str("color"))
             }
             guard let h = team("home"), let a = team("away") else { return nil }
             let st = e.dict("status")?.dict("type")
