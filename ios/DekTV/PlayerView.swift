@@ -51,6 +51,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var vlcPending = false
     private var triedVLC = false
     private var lastSave = Date.distantPast
+    private var lastTrackLoad = Date.distantPast
 
     /// Containers Apple's player opens; everything else goes straight to VLC.
     private static let native: Set<String> = ["mp4", "m4v", "mov", "m3u8", "mp3", "aac", "m4a"]
@@ -189,15 +190,17 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
 
+    private var lastTick = Date.distantPast
     private func tickVLC() {
-        guard usingVLC else { return }
-        buffering = false
-        playing = vlc.isPlaying
+        guard usingVLC, Date().timeIntervalSince(lastTick) > 0.4 else { return }
+        lastTick = Date()
+        if buffering { buffering = false }
+        if playing != vlc.isPlaying { playing = vlc.isPlaying }
         position = Double(vlc.time.intValue) / 1000
         if let len = vlc.media?.length.intValue, len > 0 { duration = Double(len) / 1000 }
         let size = vlc.videoSize
-        if size.height > 0 { videoHeight = Int(size.height) }
-        if audioTracks.isEmpty { loadVLCTracks() }
+        if size.height > 0, Int(size.height) != videoHeight { videoHeight = Int(size.height) }
+        if audioTracks.isEmpty, Date().timeIntervalSince(lastTrackLoad) > 3 { lastTrackLoad = Date(); loadVLCTracks() }
         autosave()
     }
 
@@ -392,12 +395,11 @@ struct PlayerScreen: View {
             let wide = geo.size.width > geo.size.height
             ZStack {
                 Color.black.ignoresSafeArea()
-                PlayerSurfaceView(model: model).ignoresSafeArea()
+                PlayerSurfaceView(model: model).ignoresSafeArea().allowsHitTesting(false)
+                // Touches land on this SwiftUI layer, not on the video views (VLC's view swallowed taps).
+                Color.black.opacity(0.001).ignoresSafeArea()
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 2) {
-                        if !live { model.skip(10) }
-                    }
-                    .onTapGesture { toggleControls() }
+                    .gesture(TapGesture(count: 2).onEnded { if !live { model.skip(10); bump() } }.exclusively(before: TapGesture().onEnded { toggleControls() }))
 
                 if controls {
                     LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)

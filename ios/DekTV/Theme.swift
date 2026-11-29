@@ -34,12 +34,15 @@ struct SectionHeader: View {
     var body: some View {
         HStack(alignment: .lastTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title3.weight(.bold))
+                Text(title).font(.system(size: 22, weight: .bold))
                 if let s = subtitle { Text(s).font(.footnote).foregroundStyle(DS.dim) }
             }
             Spacer()
             if let (label, run) = action {
-                Button(label, action: run).font(.footnote.weight(.semibold)).tint(DS.accent)
+                Button(action: run) {
+                    HStack(spacing: 3) { Text(label); Image(systemName: "chevron.right").font(.caption2.weight(.bold)) }
+                }
+                .font(.footnote.weight(.semibold)).tint(DS.accent)
             }
         }
         .padding(.horizontal)

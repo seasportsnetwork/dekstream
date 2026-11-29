@@ -18,50 +18,163 @@ struct HomeView: View {
     private var resumeList: [ResumePoint] { store.resume.values.sorted { $0.updatedAt > $1.updatedAt } }
     private var recentChannels: [Channel] { Array(store.recents.compactMap(catalog.channel).prefix(8)) }
 
+    @State private var heroIndex = 0
+    @State private var openFeature: Feature?
+    @State private var showFeature = false
+
+    /// Hero picks: the top series and movies in the playlist, alternating.
+    private var features: [Feature] {
+        let s = topSeries.1.prefix(4).enumerated().map { Feature.series($0.element, $0.offset + 1) }
+        let m = topMovies.1.prefix(4).enumerated().map { Feature.movie($0.element, $0.offset + 1) }
+        var out: [Feature] = []
+        for k in 0..<max(s.count, m.count) {
+            if k < s.count { out.append(s[k]) }
+            if k < m.count { out.append(m[k]) }
+        }
+        return out
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 30) {
-                    if !resumeList.isEmpty || !recentChannels.isEmpty { continueRow }
-                    if !favChannels.isEmpty { guideRows }
-                    scoresCard
-                    if !favChannels.isEmpty { favoritesRow }
-                    if store.showMoviesOnHome {
-                        if topSeries.1.count >= 3 { top10Series }
-                        if topMovies.1.count >= 3 { top10Movies }
-                        if !store.library.isEmpty { libraryRow }
-                        genresRow
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    quickLinks.padding(.top, 14)
+                    if store.showMoviesOnHome && !features.isEmpty { hero.padding(.top, 18) }
+                    LazyVStack(alignment: .leading, spacing: 34) {
+                        if let g = games.first(where: \.isLive) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                SectionHeader(title: "Live now", subtitle: g.league.name)
+                                SpotlightCard(game: g).padding(.horizontal)
+                            }
+                        }
+                        if !resumeList.isEmpty || !recentChannels.isEmpty { continueRow }
+                        if !favChannels.isEmpty { favoritesRow }
+                        if !favChannels.isEmpty { guideRows }
+                        scoresCard
+                        if store.showMoviesOnHome {
+                            if topSeries.1.count >= 3 { top10Series }
+                            if topMovies.1.count >= 3 { top10Movies }
+                            if !store.library.isEmpty { libraryRow }
+                            genresRow
+                        }
+                        if catalog.loading { ProgressView().frame(maxWidth: .infinity).padding() }
+                        if let e = catalog.error { Text(e).foregroundStyle(DS.live).padding(.horizontal) }
                     }
-                    if catalog.loading { ProgressView().frame(maxWidth: .infinity).padding() }
-                    if let e = catalog.error { Text(e).foregroundStyle(DS.live).padding(.horizontal) }
+                    .padding(.top, 30)
+                    .padding(.bottom, 40)
                 }
-                .padding(.vertical, 8)
             }
-            .refreshable { await catalog.ensure(store.active, force: true); await loadScores() }
-            .navigationTitle("Home")
+            .scrollIndicators(.hidden)
+            .refreshable { await catalog.ensure(store.active, force: true); await loadScores(); await loadTop10() }
+            .toolbar(.hidden, for: .navigationBar)
             .glassBackdrop()
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button { showSearch = true } label: { Image(systemName: "magnifyingglass") } }
-                ToolbarItem(placement: .topBarTrailing) { Button { showSettings = true } label: { Image(systemName: "gearshape") } }
-            }
             .navigationDestination(isPresented: $showSearch) { SearchView() }
+            .navigationDestination(isPresented: $showFeature) {
+                switch openFeature {
+                case .movie(let v, _): MovieDetailView(vod: v)
+                case .series(let s, _): SeriesDetailView(series: s)
+                case nil: EmptyView()
+                }
+            }
             .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
             .sheet(isPresented: $pickLeagues) { NavigationStack { LeaguePicker() } }
             .task(id: store.homeLeagues) { await loadScores() }
             .task(id: store.active?.id) { await loadTop10() }
+            .onAppear { if let f = features[safe: heroIndex] { Ambient.shared.show(f.poster) } }
         }
     }
 
-    private var greeting: some View {
+    // MARK: header
+
+    private var header: some View {
         let h = Calendar.current.component(.hour, from: Date())
-        let part = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"
+        let part = h < 5 ? "Late night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"
         let live = games.filter(\.isLive).count
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(part).font(.title2.weight(.bold))
-            Text(Date().formatted(date: .complete, time: .omitted) + (live > 0 ? " · \(live) live game\(live == 1 ? "" : "s")" : ""))
-                .font(.footnote).foregroundStyle(DS.dim)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased() + (live > 0 ? " · \(live) LIVE" : ""))
+                    .font(.caption.weight(.bold)).kerning(0.8).foregroundStyle(live > 0 ? DS.accent : DS.dim)
+                Text(part).font(.system(size: 30, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            Spacer()
+            headerButton("magnifyingglass") { showSearch = true }
+            headerButton("gearshape.fill") { showSettings = true }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
+    }
+
+    private func headerButton(_ icon: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var quickLinks: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                quickLink("Live TV", "dot.radiowaves.left.and.right", 1)
+                quickLink("Sports", "sportscourt.fill", 2)
+                quickLink("Movies & Series", "film.fill", 3)
+                quickLink("My Library", "bookmark.fill", 4)
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func quickLink(_ title: String, _ icon: String, _ tab: Int) -> some View {
+        Button { router.tab = tab } label: {
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: hero
+
+    private var hero: some View {
+        let list = features
+        return VStack(spacing: 12) {
+            TabView(selection: $heroIndex) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, f in
+                    HeroCard(feature: f,
+                             saved: store.inLibrary(f.kind, f.itemId),
+                             onOpen: { openFeature = f; showFeature = true },
+                             onPlay: {
+                                 if case .movie(let v, _) = f { router.play(catalog.vodRequest(v)) } else { openFeature = f; showFeature = true }
+                             },
+                             onSave: { store.toggleLibrary(f.saved) })
+                        .padding(.horizontal, 24)
+                        .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: 540)
+            HStack(spacing: 6) {
+                ForEach(list.indices, id: \.self) { i in
+                    Capsule().fill(i == heroIndex ? Color.primary : Color.primary.opacity(0.25))
+                        .frame(width: i == heroIndex ? 18 : 6, height: 6)
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: heroIndex)
+        }
+        .onChange(of: heroIndex) { i in if let f = list[safe: i] { Ambient.shared.show(f.poster) } }
+        .task(id: list.count) {
+            if let f = list.first, Ambient.shared.image == nil || heroIndex == 0 { Ambient.shared.show(f.poster) }
+            // Gently moves to the next pick every few seconds.
+            while !Task.isCancelled, list.count > 1 {
+                try? await Task.sleep(nanoseconds: 7_000_000_000)
+                if Task.isCancelled { break }
+                withAnimation(.easeInOut(duration: 0.5)) { heroIndex = (heroIndex + 1) % list.count }
+            }
+        }
     }
 
     private var spotlight: Game? { games.first(where: \.isLive) ?? games.first { $0.state == "pre" } }
@@ -152,7 +265,7 @@ struct HomeView: View {
         let ts = await Task.detached { matchPopular(s.titles, series, limit: 10, name: { $0.name }, hasArt: { $0.cover != nil }) }.value
         topMovies = (m.thisWeek, tm)
         topSeries = (s.thisWeek, ts)
-        if Ambient.shared.image == nil { Ambient.shared.show(resumeList.first?.poster ?? tm.first?.poster ?? ts.first?.cover) }
+        if Ambient.shared.image == nil { Ambient.shared.show(ts.first?.cover ?? tm.first?.poster ?? resumeList.first?.poster) }
     }
 
     // MARK: rows
@@ -202,7 +315,7 @@ struct HomeView: View {
 
     private var guideRows: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "TV Guide", action: ("View all", { router.tab = 1 }))
+            SectionHeader(title: "Coming up", subtitle: "On your channels", action: ("Guide", { router.tab = 1 }))
             VStack(spacing: 10) {
                 ForEach(favChannels.prefix(5)) { c in
                     Button { router.play(catalog.liveRequest(c)) } label: { GuideStrip(channel: c) }.buttonStyle(.plain)
@@ -214,7 +327,7 @@ struct HomeView: View {
 
     private var favoritesRow: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Favorite channels", action: ("View all", { router.tab = 1 }))
+            SectionHeader(title: "On now", subtitle: "Your channels", action: ("All channels", { router.tab = 1 }))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
                     ForEach(favChannels) { c in
@@ -581,4 +694,86 @@ struct FavChannelCard: View {
         .glassCard(18)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
+}
+
+// MARK: - Hero
+
+enum Feature: Identifiable, Hashable {
+    case movie(Vod, Int)
+    case series(Series, Int)
+    var id: String { switch self { case .movie(let v, _): return "m\(v.streamId)"; case .series(let s, _): return "s\(s.seriesId)" } }
+    var title: String { switch self { case .movie(let v, _): return cleanTitle(v.name); case .series(let s, _): return cleanTitle(s.name) } }
+    var poster: String? { switch self { case .movie(let v, _): return v.poster; case .series(let s, _): return s.cover } }
+    var rank: Int { switch self { case .movie(_, let r), .series(_, let r): return r } }
+    var kind: String { if case .movie = self { return "movie" } else { return "series" } }
+    var itemId: Int { switch self { case .movie(let v, _): return v.streamId; case .series(let s, _): return s.seriesId } }
+    var saved: SavedTitle { switch self { case .movie(let v, _): return SavedTitle.of(v); case .series(let s, _): return SavedTitle.of(s) } }
+    var detail: String? {
+        switch self {
+        case .movie(let v, _): return v.rating.flatMap { Double($0) }.flatMap { $0 > 0 ? String(format: "★ %.1f", $0) : nil }
+        case .series(let s, _):
+            let parts = [s.releaseDate.map { String($0.prefix(4)) }, s.genre?.components(separatedBy: CharacterSet(charactersIn: ",/&")).first?.trimmingCharacters(in: .whitespaces)]
+            return parts.compactMap { $0?.nilIfBlank }.joined(separator: " · ").nilIfBlank
+        }
+    }
+}
+
+/// Big poster card at the top of Home: rank, title, Play and My Library.
+struct HeroCard: View {
+    let feature: Feature
+    let saved: Bool
+    let onOpen: () -> Void
+    let onPlay: () -> Void
+    let onSave: () -> Void
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        Color.clear
+            .overlay { Img(url: feature.poster) }
+            .overlay {
+                LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: .black.opacity(0.92), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 12) {
+                    HStack(spacing: 8) {
+                        VStack(spacing: -2) {
+                            Text("TOP").font(.system(size: 7, weight: .black))
+                            Text("10").font(.system(size: 13, weight: .black))
+                        }
+                        .foregroundStyle(.white).frame(width: 26, height: 26)
+                        .background(Color(red: 0.9, green: 0.04, blue: 0.08), in: RoundedRectangle(cornerRadius: 4))
+                        Text("#\(feature.rank) in \(feature.kind == "movie" ? "Movies" : "Series") today").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                    }
+                    Text(feature.title).font(.system(size: 26, weight: .heavy)).foregroundStyle(.white)
+                        .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+                    if let d = feature.detail { Text(d).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.75)) }
+                    HStack(spacing: 10) {
+                        Button(action: onPlay) {
+                            Label(feature.kind == "movie" ? "Play" : "Episodes", systemImage: feature.kind == "movie" ? "play.fill" : "list.bullet")
+                                .font(.headline).foregroundStyle(.black)
+                                .frame(maxWidth: .infinity).frame(height: 48)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        Button(action: onSave) {
+                            Label("My Library", systemImage: saved ? "checkmark" : "plus")
+                                .font(.headline).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity).frame(height: 48)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(18)
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
+            .contentShape(shape)
+            .onTapGesture(perform: onOpen)
+            .padding(.vertical, 14)
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
