@@ -6,7 +6,7 @@ struct LiveView: View {
     @EnvironmentObject var router: Router
     @State private var category: String = "__fav"
     @State private var query = ""
-    @State private var guideMode = false
+    @AppStorage("liveGuideMode") private var guideMode = true
 
     private var list: [Channel] {
         let base: [Channel]
@@ -85,72 +85,143 @@ struct LiveView: View {
     }
 }
 
-/// Guide: each channel with its programmes on a shared timeline (scroll sideways for later).
+/// TV-style guide: channels down the side, programmes across a shared timeline, the time row pinned on top,
+/// the channel column pinned on the left, and a line marking now.
 struct GuideList: View {
     let channels: [Channel]
     @EnvironmentObject var catalog: Catalog
     @EnvironmentObject var router: Router
-    private let perHour: CGFloat = 220
-    @State private var start = Calendar.current.dateInterval(of: .hour, for: Date())?.start ?? Date()
+    private let perHour: CGFloat = 260
+    private let rowH: CGFloat = 66
+    private let colW: CGFloat = 96
+    private let hours: Double = 8
+    @State private var hOffset: CGFloat = 0
+    @State private var picked: (Channel, Program)?
+    @State private var showPicked = false
+    private var start: Date {
+        let n = Date()
+        let half = floor(n.timeIntervalSince1970 / 1800) * 1800
+        return Date(timeIntervalSince1970: half)
+    }
 
     var body: some View {
-        ScrollView([.vertical]) {
-            HStack(alignment: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: 28)
-                    ForEach(channels) { c in
-                        Button { router.play(catalog.liveRequest(c)) } label: {
-                            LogoArt(url: c.icon, scale: 0.7)
-                                .frame(width: 96, height: 50)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .padding(.horizontal, 8).frame(width: 112, height: 58)
-                        }
-                        .buttonStyle(.plain)
-                        Divider()
-                    }
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 0) {
-                            ForEach(0..<12, id: \.self) { h in
-                                Text(start.addingTimeInterval(Double(h) * 3600).timeText).font(.caption2).foregroundStyle(DS.dim)
-                                    .frame(width: perHour, height: 28, alignment: .leading)
-                            }
-                        }
+        let start = self.start
+        let width = colW + perHour * hours
+        ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    Section {
                         ForEach(channels) { c in
-                            row(c).frame(height: 58)
-                            Divider()
+                            row(c, start: start).frame(height: rowH)
                         }
-                    }
+                        Color.clear.frame(height: 90)
+                    } header: { header(start: start) }
                 }
+                .frame(width: width, alignment: .leading)
+                .overlay(alignment: .topLeading) { nowLine(start: start) }
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: GuideOffsetKey.self, value: g.frame(in: .named("guide")).minX)
+                })
             }
+        }
+        .coordinateSpace(name: "guide")
+        .onPreferenceChange(GuideOffsetKey.self) { hOffset = max(0, -$0) }
+        .confirmationDialog(picked?.1.title ?? "", isPresented: $showPicked, titleVisibility: .visible) {
+            if let (c, _) = picked { Button("Watch \(cleanTitle(c.name)) now") { router.play(catalog.liveRequest(c)) } }
+        } message: {
+            if let (_, p) = picked { Text("\(p.start.timeText) – \(p.end.timeText)" + (p.desc.map { "\n\n" + $0 } ?? "")) }
         }
     }
 
-    private func row(_ c: Channel) -> some View {
-        let end = start.addingTimeInterval(12 * 3600)
+    private func header(start: Date) -> some View {
+        HStack(spacing: 0) {
+            Text(Date().formatted(.dateTime.weekday(.abbreviated)).uppercased())
+                .font(.caption2.weight(.bold)).foregroundStyle(DS.dim)
+                .frame(width: colW, height: 34)
+                .background(.ultraThinMaterial)
+                .offset(x: hOffset).zIndex(1)
+            ForEach(0..<Int(hours * 2), id: \.self) { k in
+                Text(start.addingTimeInterval(Double(k) * 1800).timeText)
+                    .font(.caption.weight(.semibold)).foregroundStyle(DS.dim)
+                    .padding(.leading, 8)
+                    .frame(width: perHour / 2, height: 34, alignment: .leading)
+                    .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 12) }
+            }
+        }
+        .background(.ultraThinMaterial)
+    }
+
+    private func nowLine(start: Date) -> some View {
+        let x = colW + Date().timeIntervalSince(start) / 3600 * perHour
+        return Rectangle().fill(DS.live).frame(width: 2).frame(maxHeight: .infinity)
+            .offset(x: x).allowsHitTesting(false)
+    }
+
+    private func row(_ c: Channel, start: Date) -> some View {
+        let end = start.addingTimeInterval(hours * 3600)
         let progs = catalog.programs(c).filter { $0.end > start && $0.start < end }
-        return ZStack(alignment: .leading) {
-            Color.clear.frame(width: perHour * 12)
+        return ZStack(alignment: .topLeading) {
+            Color.clear
             if progs.isEmpty {
-                Text("No guide info").font(.caption2).foregroundStyle(DS.dim).padding(.leading, 8)
+                Button { router.play(catalog.liveRequest(c)) } label: {
+                    HStack(spacing: 6) {
+                        Circle().fill(DS.live).frame(width: 6, height: 6)
+                        Text("Live now · \(cleanTitle(c.name))").font(.footnote.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(width: perHour * 2 - 4, height: rowH - 8, alignment: .leading)
+                    .background(DS.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .offset(x: colW + 2, y: 4)
             }
             ForEach(progs) { p in
                 let x = max(0, p.start.timeIntervalSince(start)) / 3600 * perHour
-                let w = max(24, (min(p.end, end).timeIntervalSince(max(p.start, start))) / 3600 * perHour - 3)
-                Button { if p.isNow { router.play(catalog.liveRequest(c)) } } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(p.title).font(.caption.weight(.semibold)).lineLimit(1)
-                        Text(p.start.timeText).font(.caption2).foregroundStyle(DS.dim)
+                let w = max(30, min(p.end, end).timeIntervalSince(max(p.start, start)) / 3600 * perHour - 4)
+                Button {
+                    if p.isNow { router.play(catalog.liveRequest(c)) } else { picked = (c, p); showPicked = true }
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(p.title).font(.footnote.weight(.semibold)).lineLimit(1)
+                        Text(p.isNow ? "Now · until \(p.end.timeText)" : p.start.timeText).font(.caption2).foregroundStyle(p.isNow ? Color.primary.opacity(0.8) : DS.dim).lineLimit(1)
                     }
-                    .padding(.horizontal, 10).frame(width: w, height: 50, alignment: .leading)
-                    .background(p.isNow ? AnyShapeStyle(DS.accent.opacity(0.28)) : AnyShapeStyle(.ultraThinMaterial), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 10)
+                    .frame(width: w, height: rowH - 8, alignment: .leading)
+                    .background(alignment: .leading) {
+                        if p.isNow {
+                            GeometryReader { g in
+                                ZStack(alignment: .leading) {
+                                    DS.accent.opacity(0.22)
+                                    DS.accent.opacity(0.18).frame(width: g.size.width * p.progress)
+                                }
+                            }
+                        } else { Rectangle().fill(.ultraThinMaterial) }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .offset(x: x)
+                .offset(x: colW + x + 2, y: 4)
             }
+            // Channel column, kept on the left while the timeline scrolls.
+            Button { router.play(catalog.liveRequest(c)) } label: {
+                LogoArt(url: c.icon, scale: 0.72)
+                    .frame(width: colW - 12, height: rowH - 10)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(width: colW, height: rowH)
+                    .background(Color.black.opacity(0.35))
+            }
+            .buttonStyle(.plain)
+            .offset(x: hOffset)
+            .zIndex(1)
         }
+        .task(id: c.streamId) { await catalog.ensureShort(c) }
     }
+}
+
+private struct GuideOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 /// Channel row: logo, name, what's on with progress, and what's next.
@@ -187,5 +258,6 @@ struct LiveChannelRow: View {
             }
         }
         .contentShape(Rectangle())
+        .task(id: channel.streamId) { await catalog.ensureShort(channel) }
     }
 }

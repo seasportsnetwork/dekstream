@@ -14,6 +14,12 @@ protocol Provider {
     func vodURL(_ v: Vod) -> String
     func episodeURL(_ e: Episode) -> String
     var guideURL: String? { get }
+    /// A few upcoming programmes for one channel straight from the provider (fast; no big guide file).
+    func shortGuide(_ c: Channel) async -> [Program]
+}
+
+extension Provider {
+    func shortGuide(_ c: Channel) async -> [Program] { [] }
 }
 
 func makeProvider(_ s: Source) -> Provider { s.type == .xtream ? XtreamProvider(s) : M3UProvider(s) }
@@ -109,6 +115,28 @@ final class XtreamProvider: Provider {
         let backdrop = (i["backdrop_path"] as? [String])?.first?.nilIfBlank
         return SeriesInfo(plot: i.str("plot"), cast: i.str("cast"), director: i.str("director"), backdrop: backdrop ?? i.str("cover"), seasons: seasons)
     }
+
+    func shortGuide(_ c: Channel) async -> [Program] {
+        guard let o = try? await api("get_short_epg", ["stream_id": "\(c.streamId)", "limit": "12"]) as? [String: Any],
+              let list = o["epg_listings"] as? [[String: Any]] else { return [] }
+        func text(_ v: String?) -> String? {
+            guard let v, !v.isEmpty else { return nil }
+            if let d = Data(base64Encoded: v), let s = String(data: d, encoding: .utf8) { return s }
+            return v
+        }
+        return list.compactMap { e in
+            let s = e.str("start_timestamp").flatMap(Double.init).map { Date(timeIntervalSince1970: $0) } ?? e.str("start").flatMap(Self.parseTime)
+            let t = e.str("stop_timestamp").flatMap(Double.init).map { Date(timeIntervalSince1970: $0) } ?? e.str("end").flatMap(Self.parseTime)
+            guard let s, let t, t > s, let title = text(e.str("title"))?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+            return Program(start: s, end: t, title: title, desc: text(e.str("description"))?.nilIfBlank)
+        }
+        .sorted { $0.start < $1.start }
+    }
+
+    private static let timeFmt: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm:ss"; f.timeZone = TimeZone(identifier: "UTC"); return f
+    }()
+    private static func parseTime(_ s: String) -> Date? { timeFmt.date(from: s) }
 
     // HLS for live TV: iPhone's player handles .m3u8 natively.
     func liveURL(_ c: Channel) -> String { "\(src.base)/live/\(src.username)/\(src.password)/\(c.streamId).m3u8" }

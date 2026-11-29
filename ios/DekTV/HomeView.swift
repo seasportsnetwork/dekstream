@@ -233,8 +233,10 @@ struct HomeView: View {
                             // One league: games stacked down the card.
                             let shown = showAllGames ? list : Array(list.prefix(6))
                             VStack(spacing: 8) {
-                                ForEach(shown) { g in
-                                    NavigationLink { GameDetailView(game: g) } label: { MiniScore(game: g, full: true) }.buttonStyle(.plain)
+                                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                                    ForEach(shown) { g in
+                                        NavigationLink { GameDetailView(game: g) } label: { GridScore(game: g) }.buttonStyle(.plain)
+                                    }
                                 }
                                 if list.count > 6 {
                                     Button { withAnimation(.easeInOut(duration: 0.25)) { showAllGames.toggle() } } label: {
@@ -485,6 +487,37 @@ struct SpotlightCard: View {
     }
 }
 
+/// Compact score card for the two-across grid: status and network on top, teams and scores below.
+struct GridScore: View {
+    let game: Game
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(game.state == "pre" ? game.start.timeText : game.detail)
+                    .font(.caption2.weight(.bold)).foregroundStyle(game.isLive ? DS.live : DS.dim).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                if let b = game.broadcasts.first { NetworkBadge(name: b) }
+            }
+            row(game.away); row(game.home)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+    private func row(_ t: Team) -> some View {
+        let lead = game.state == "post" && (Int(t.score ?? "") ?? 0) > (Int((t.abbr == game.home.abbr ? game.away : game.home).score ?? "") ?? 0)
+        return HStack(spacing: 6) {
+            Img(url: t.logo, mode: .fit).frame(width: 18, height: 18)
+            Text(t.abbr).font(.caption.weight(.bold)).lineLimit(1)
+            Spacer(minLength: 2)
+            if game.state != "pre" {
+                Text(t.score ?? "").font(.subheadline.weight(.bold)).monospacedDigit()
+                    .foregroundStyle(game.state == "post" && !lead ? DS.dim : .primary)
+            }
+        }
+    }
+}
+
 struct MiniScore: View {
     let game: Game
     var full = false
@@ -644,6 +677,7 @@ struct LiveWideCard: View {
             }
             .frame(width: 290, alignment: .leading).padding(.leading, 4)
         }
+        .task(id: channel.streamId) { await catalog.ensureShort(channel) }
     }
 }
 
@@ -714,6 +748,7 @@ struct GuideStrip: View {
                 .background(Color(red: 0.25, green: 0.13, blue: 0.24).opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
+        .task(id: channel.streamId) { await catalog.ensureShort(channel) }
     }
 }
 
@@ -741,6 +776,7 @@ struct FavChannelCard: View {
         .frame(width: 220)
         .glassCard(18)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .task(id: channel.streamId) { await catalog.ensureShort(channel) }
     }
 }
 

@@ -422,6 +422,7 @@ struct PlayerScreen: View {
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
         .onAppear { bump() }
+        .task(id: model.request.channel?.streamId) { if let c = model.request.channel { await catalog.ensureShort(c) } }
         .onDisappear { model.stop() }
         .sheet(isPresented: $showChannels) { channelSheet }
     }

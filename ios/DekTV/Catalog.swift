@@ -21,6 +21,20 @@ final class Catalog: ObservableObject {
     @Published var guide: [String: [Program]] = [:]
     @Published var guideLoading = false
     @Published var guideUpdated: Date?
+    /// Per-channel listings fetched on demand when the full guide doesn't cover a channel (or is still loading).
+    @Published var short: [Int: [Program]] = [:]
+    private var shortAsked: [Int: Date] = [:]
+
+    /// Fetches a channel's upcoming programmes from the provider if the full guide has nothing for it.
+    func ensureShort(_ c: Channel) async {
+        let fromGuide = c.epgId.flatMap { guide[$0.lowercased()] } ?? []
+        if fromGuide.contains(where: { $0.end > Date() }) { return }
+        if let t = shortAsked[c.streamId], Date().timeIntervalSince(t) < (short[c.streamId]?.isEmpty == false ? 1800 : 600) { return }
+        guard let p = provider else { return }
+        shortAsked[c.streamId] = Date()
+        let list = await p.shortGuide(c)
+        if !list.isEmpty { short[c.streamId] = list }
+    }
 
     private(set) var provider: Provider?
     private var sourceId: String?
@@ -38,7 +52,7 @@ final class Catalog: ObservableObject {
         sourceId = s.id
         provider = makeProvider(s)
         vodCatsCache = nil; serCatsCache = nil; vodCache = [:]; serCache = [:]; allVodsCache = nil; allSeriesCache = nil
-        guide = [:]
+        guide = [:]; short = [:]; shortAsked = [:]
         loading = true; error = nil
         do {
             guard let p = provider else { return }
@@ -80,7 +94,10 @@ final class Catalog: ObservableObject {
     /// Channels that have guide info right now.
     var guideCoverage: Int { channels.filter { now($0) != nil }.count }
 
-    func programs(_ c: Channel) -> [Program] { c.epgId.flatMap { guide[$0.lowercased()] } ?? [] }
+    func programs(_ c: Channel) -> [Program] {
+        let g = c.epgId.flatMap { guide[$0.lowercased()] } ?? []
+        return g.isEmpty ? (short[c.streamId] ?? []) : g
+    }
     func now(_ c: Channel) -> Program? { programs(c).first { $0.isNow } }
     func next(_ c: Channel) -> Program? { let n = Date(); return programs(c).first { $0.start > n } }
 

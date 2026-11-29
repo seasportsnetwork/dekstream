@@ -15,6 +15,12 @@ enum NetError: LocalizedError {
 actor Net {
     static let shared = Net()
     private var cache: [String: (Date, Data)] = [:]
+    static let slow: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 60
+        c.timeoutIntervalForResource = 900
+        return URLSession(configuration: c)
+    }()
     let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 20
@@ -42,7 +48,10 @@ actor Net {
     /// Downloads to a temporary file (for big playlists and guides, parsed as a stream).
     func download(_ url: String) async throws -> URL {
         guard let u = URL(string: url) else { throw NetError.message("Bad link") }
-        let (file, resp) = try await session.download(from: u)
+        // Guide files can be huge and slow: allow up to 15 minutes, and say who we are (some providers block blank agents).
+        var req = URLRequest(url: u, timeoutInterval: 60)
+        req.setValue("DekTV iOS", forHTTPHeaderField: "User-Agent")
+        let (file, resp) = try await Self.slow.download(for: req)
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) { throw NetError.status(h.statusCode) }
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.removeItem(at: dest)
