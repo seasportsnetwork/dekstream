@@ -53,7 +53,7 @@ object Catalog {
                 val vc = async { runCatching { p.vodCategories() }.getOrDefault(emptyList()) }
                 val sc = async { runCatching { p.seriesCategories() }.getOrDefault(emptyList()) }
                 liveCats = cats.await()
-                setChannels(chans.await())
+                applyChannels(chans.await())
                 vodCats = vc.await(); seriesCats = sc.await()
                 loading = false
                 loadGuide()
@@ -66,11 +66,11 @@ object Catalog {
 
     private fun clear(keepProvider: Boolean = false) {
         if (!keepProvider) { provider = null; loadedFor = null }
-        liveCats = emptyList(); setChannels(emptyList()); vodCats = emptyList(); seriesCats = emptyList()
+        liveCats = emptyList(); applyChannels(emptyList()); vodCats = emptyList(); seriesCats = emptyList()
         guide = emptyMap(); short.clear(); shortAsked.clear(); vodsCache = null; seriesCache = null
     }
 
-    private fun setChannels(list: List<Channel>) {
+    private fun applyChannels(list: List<Channel>) {
         val distinct = list.distinctBy { it.streamId }
         channels = distinct
         byId = distinct.associateBy { it.streamId }
