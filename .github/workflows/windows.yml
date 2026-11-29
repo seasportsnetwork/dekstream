@@ -54,7 +54,7 @@ jobs:
 
       - name: Package installer
         working-directory: desktop
-        run: gradle packageMsi packageExe -PappVersion=${{ steps.v.outputs.version }} --console=plain --stacktrace
+        run: gradle createDistributable packageMsi packageExe -PappVersion=${{ steps.v.outputs.version }} --console=plain --stacktrace
 
       - name: Collect
         run: |
