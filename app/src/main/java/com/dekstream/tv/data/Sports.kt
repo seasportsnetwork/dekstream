@@ -24,6 +24,8 @@ data class TeamSide(
     val record: String?,
     /** Points per period (quarters, innings...), when the scoreboard has them. */
     val linescores: List<String> = emptyList(),
+    /** Team colour as hex ("c8102e"), for the featured game card. */
+    val color: String? = null,
 )
 
 data class Game(
@@ -245,6 +247,7 @@ class SportsRepo(private val http: OkHttpClient) {
                 score = score,
                 record = record,
                 linescores = lines,
+                color = team.s("color"),
             )
             if (c.s("homeAway") == "home") home = side else away = side
         }

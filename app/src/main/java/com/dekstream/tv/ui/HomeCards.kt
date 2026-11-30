@@ -62,7 +62,7 @@ private fun progressOf(p: Program?): Float =
  * The logo is fitted inside a fixed box, so it is never blown up or cropped.
  */
 @Composable
-fun LogoGlow(url: String?, modifier: Modifier = Modifier, scale: Float = 0.6f) {
+fun LogoGlow(url: String?, modifier: Modifier = Modifier, scale: Float = 0.6f, hFrac: Float = 0.55f) {
     val ctx = LocalContext.current
     Box(modifier.background(Color(0xFF23252B)), contentAlignment = Alignment.Center) {
         if (url != null) {
@@ -71,7 +71,7 @@ fun LogoGlow(url: String?, modifier: Modifier = Modifier, scale: Float = 0.6f) {
             }
             AsyncImage(glow, null, contentScale = ContentScale.Crop, alpha = 0.85f, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x14000000), Color(0x66000000)))))
-            AsyncImage(url, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth(scale).fillMaxHeight(0.55f))
+            AsyncImage(url, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth(scale).fillMaxHeight(hFrac))
         } else {
             Icon(Icons.Default.LiveTv, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(32.dp))
         }

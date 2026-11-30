@@ -171,23 +171,10 @@ fun PosterCard(
     }
 }
 
+/** Channel logo tile, same look on every screen (and the iPhone/Windows apps): the whole logo over a glow of its colours. */
 @Composable
 fun ChannelLogo(url: String?, size: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(size).clip(RoundedCornerShape(8.dp)).background(DS.Surface2),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (url != null) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(4.dp),
-            )
-        } else {
-            Icon(Icons.Default.Tv, contentDescription = null, tint = DS.TextDim)
-        }
-    }
+    LogoGlow(url, modifier.width(size * 1.5f).height(size).clip(RoundedCornerShape(size * 0.22f)), scale = 0.8f, hFrac = 0.7f)
 }
 
 @OptIn(ExperimentalFoundationApi::class)

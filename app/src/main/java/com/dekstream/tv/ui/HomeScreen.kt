@@ -646,7 +646,7 @@ private fun ScoresPanel(
                                 Text(label, color = DS.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.5.sp, modifier = Modifier.padding(start = 2.dp, top = 2.dp))
                             }
-                            gridItems(sec.list, key = { it.league.key + ":" + it.id }) { g ->
+                            gridItems(sec.list.sortedByDescending { it.hasFavorite(favs) }, key = { it.league.key + ":" + it.id }) { g ->
                                 MiniScore(g, hide, g.hasFavorite(favs), Modifier.fillMaxWidth().height(64.dp)) { onGame(g) }
                             }
                         }
@@ -683,6 +683,7 @@ private fun MiniScore(g: Game, hide: Boolean, mine: Boolean, modifier: Modifier,
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier.focusRing(shape, 1.03f).clip(shape).background(if (DS.Light) Color(0xFFF2F2F5) else Color(0x12FFFFFF))
+            .then(if (mine) Modifier.border(1.5.dp, Color(0xC0FFD60A), shape) else Modifier)
             .tvClickable(onClick).padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -707,7 +708,7 @@ private fun MiniScore(g: Game, hide: Boolean, mine: Boolean, modifier: Modifier,
 
 /** Where a game is on (ESPN, NBC, Prime Video, Netflix…): a small pill in the network's own colour. */
 @Composable
-private fun NetworkBadge(raw: String, modifier: Modifier = Modifier) {
+fun NetworkBadge(raw: String, modifier: Modifier = Modifier) {
     @Suppress("UNUSED_VARIABLE") val v = com.dekstream.tv.data.NetworkLogos.version
     val logo = remember(raw, v) { com.dekstream.tv.data.NetworkLogos.logo(raw) }
     val k = remember(raw) { raw.lowercase().replace("+", "plus").filter { it.isLetterOrDigit() } }

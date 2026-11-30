@@ -3,6 +3,8 @@ package com.dekstream.tv.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.GridView
@@ -289,7 +291,14 @@ fun SportsScreen(state: AppState) {
             when (val b = boards) {
                 is Load.Ok -> {
                     val groups = b.value.filter { filter == null || it.first.key == filter }
-                    val live = if (dayOffset == 0) groups.flatMap { it.second }.filter { it.isLive } else emptyList()
+                    val all = groups.flatMap { it.second }
+                    // Big card for the day's top game: a favourite team's live game first, then any live game, then the next one.
+                    val featured = all.firstOrNull { it.isLive && it.hasFavorite(favs) } ?: all.firstOrNull { it.isLive }
+                        ?: all.filter { it.state == "pre" }.sortedBy { it.startMs }.let { up -> up.firstOrNull { it.hasFavorite(favs) } ?: up.firstOrNull() }
+                    if (featured != null && !selecting) item(span = { GridItemSpan(maxLineSpan) }, key = "featured") {
+                        FeaturedGameCard(featured, hide, onClick = { open(featured) }, onLongClick = { starFor = featured })
+                    }
+                    val live = if (dayOffset == 0) groups.flatMap { it.second }.filter { it.isLive }.sortedByDescending { it.hasFavorite(favs) } else emptyList()
                     if (live.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("LIVE NOW") }
                         items(live, key = { "live-" + it.id }) { g ->
@@ -299,7 +308,7 @@ fun SportsScreen(state: AppState) {
                     val past = dayOffset < 0
                     var any = live.isNotEmpty()
                     groups.forEach { (l, games) ->
-                        val list = games.filter { !(dayOffset == 0 && it.isLive) }
+                        val list = games.filter { !(dayOffset == 0 && it.isLive) }.sortedByDescending { it.hasFavorite(favs) }
                         if (list.isEmpty()) return@forEach
                         any = true
                         item(span = { GridItemSpan(maxLineSpan) }, key = "h-" + l.key) {
@@ -424,8 +433,13 @@ fun GameRow(g: Game, favorite: Boolean, hideScores: Boolean = false, selected: B
             .fillMaxWidth()
             .focusRing(shape, 1.02f)
             .clip(shape)
-            .background(if (selected) DS.AccentSoft else DS.Surface)
-            .then(if (selected) Modifier.border(2.dp, DS.Accent, shape) else Modifier)
+            .background(if (selected) DS.AccentSoft else if (Ambient.on) Color.White.copy(alpha = 0.07f) else DS.Surface)
+            .then(when {
+                selected -> Modifier.border(2.dp, DS.Accent, shape)
+                favorite -> Modifier.border(1.5.dp, Color(0xC0FFD60A), shape)
+                Ambient.on -> Modifier.border(1.dp, Glass.Edge, shape)
+                else -> Modifier
+            })
             .tvClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -550,4 +564,54 @@ fun RedZonePill() {
         "RED ZONE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFD7263D)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
+}
+
+private fun hexColor(s: String?): Color? = s?.trim()?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
+
+/** Big card for the top game, washed in both teams' colours (same as the iPhone and Windows apps). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FeaturedGameCard(g: Game, hideScores: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val a = hexColor(g.away.color) ?: DS.Accent
+    val h = hexColor(g.home.color) ?: Color(0xFF4B4BC8)
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp).focusRing(shape, 1.02f).clip(shape)
+            .background(Brush.linearGradient(listOf(a.copy(alpha = 0.85f), h.copy(alpha = 0.85f))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000))))
+            .border(1.dp, Color(0x33FFFFFF), shape)
+            .tvClickable(onClick = onClick, onLongClick = onLongClick).padding(24.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (g.isLive) LiveBadge() else Text(if (g.state == "pre") "UP NEXT" else "FINAL", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp))
+            Text(g.league.short, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp))
+            Spacer(Modifier.weight(1f))
+            g.broadcasts.firstOrNull()?.let { NetworkBadge(it) }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            FeaturedSide(g.away, Modifier.weight(1f))
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (g.state == "pre" || hideScores) {
+                    Text(if (g.state == "pre") gameTime(g.startMs) else g.statusText(), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                } else {
+                    Text("${g.away.score ?: 0}  –  ${g.home.score ?: 0}", color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(g.statusText(), color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            FeaturedSide(g.home, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun FeaturedSide(t: TeamSide, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(84.dp).clip(CircleShape).background(Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
+            AsyncImage(t.logo, t.name, contentScale = ContentScale.Fit, modifier = Modifier.size(60.dp))
+        }
+        Text(t.nickname.ifBlank { t.name }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+        t.record?.let { Text(it, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp) }
+    }
 }
