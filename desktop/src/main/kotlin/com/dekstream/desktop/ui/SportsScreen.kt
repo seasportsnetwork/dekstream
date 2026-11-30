@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.dekstream.desktop.data.Catalog
 import com.dekstream.desktop.data.Game
 import com.dekstream.desktop.data.Sports
+import com.dekstream.desktop.data.Store
 import com.dekstream.desktop.data.Team
 import kotlinx.coroutines.delay
 
@@ -69,9 +70,9 @@ fun SportsScreen() {
             delay(if (games.any { it.isLive }) 30_000 else 300_000)
         }
     }
-    val live = games.filter { it.isLive }
-    val up = games.filter { it.state == "pre" }.sortedBy { it.start }
-    val fin = games.filter { it.state == "post" }
+    val live = Store.favFirst(games.filter { it.isLive })
+    val up = Store.favFirst(games.filter { it.state == "pre" }.sortedBy { it.start })
+    val fin = Store.favFirst(games.filter { it.state == "post" })
     val featured = live.firstOrNull() ?: up.firstOrNull() ?: fin.firstOrNull()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 26.dp, bottom = 40.dp)) {
@@ -164,6 +165,14 @@ fun GameDetailScreen(g: Game) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(H_PAD)) {
         BackRow("${g.away.abbr} @ ${g.home.abbr}")
         FeaturedGame(g)
+        Text("Favorite teams", color = DS.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(g.away, g.home).forEach { t ->
+                val on = Store.isFavTeam(g.league, t)
+                Pill((if (on) "★  " else "☆  ") + t.name, on) { Store.toggleFavTeam(g.league, t) }
+            }
+        }
+        Text("Favorite teams' games are highlighted and shown first on Home and in Sports.", color = DS.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         if (g.broadcasts.isNotEmpty()) Text("On TV: " + g.broadcasts.joinToString(" · "), color = DS.Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
         Text(if (chans.isEmpty()) "No matching channels found in your playlist" else "Watch on", color = DS.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 24.dp, bottom = 12.dp))

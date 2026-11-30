@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SportsFootball
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -97,6 +98,10 @@ fun SettingsScreen() {
         }
 
         Section("Home & Sports") {
+            SettingRow(Icons.Default.Star, Color(0xFFFFD60A), "Favorite teams",
+                if (Store.favTeams.isEmpty()) "Open any game and star a team" else Store.favTeams.joinToString("  ·  ") { it.substringAfter(':') + " (" + it.substringBefore(':').uppercase() + ")" }) {
+                if (Store.favTeams.isNotEmpty()) ActionButton("Clear", null) { Store.favTeams.clear(); Store.save() }
+            }
             SettingRow(Icons.Default.SportsFootball, Color(0xFFFF453A), "Leagues",
                 Store.leagues?.let { "${it.size} chosen" } ?: "All leagues", onClick = { pickLeagues = true })
         }
@@ -137,7 +142,11 @@ fun SettingsScreen() {
                 }
             }
         }
-        Text("DekTV for Windows $APP_VERSION", color = DS.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 24.dp))
+        Section("About") {
+            var upd by remember { mutableStateOf<String?>(null) }
+            SettingRow(Icons.Default.Refresh, Color(0xFF0A84FF), "Check for updates", upd ?: "DekTV for Windows ${com.dekstream.desktop.data.Updater.currentVersion}",
+                onClick = { upd = "Checking…"; scope.launch { upd = if (com.dekstream.desktop.data.Updater.check(force = true) == null) "You're up to date" else null } })
+        }
     }
     if (adding || editing != null) SourceDialog(editing) { adding = false; editing = null }
     if (pickLeagues) LeagueDialog { pickLeagues = false }

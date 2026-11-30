@@ -308,7 +308,7 @@ private fun ScoresCard(games: List<Game>, upcoming: Map<String, List<Game>>) {
         var any = false
         shown.forEach { l ->
             val t = today[l.key].orEmpty(); val n = upcoming[l.key].orEmpty()
-            val list = if (t.isEmpty()) n.take(if (league == null) 3 else 30) else t
+            val list = Store.favFirst(if (t.isEmpty()) n.take(if (league == null) 3 else 30) else t)
             if (list.isEmpty() && league == null) return@forEach
             any = true
             Text(
@@ -340,7 +340,9 @@ private fun ScoresCard(games: List<Game>, upcoming: Map<String, List<Game>>) {
 fun GameTile(g: Game, modifier: Modifier = Modifier) {
     val (src, hovered) = rememberHover()
     val shape = RoundedCornerShape(14.dp)
-    Column(modifier.clip(shape).background(if (hovered) Color(0x1FFFFFFF) else Color(0x0FFFFFFF)).border(1.dp, DS.Edge, shape)
+    val fav = Store.hasFav(g)
+    Column(modifier.clip(shape).background(if (hovered) Color(0x1FFFFFFF) else Color(0x0FFFFFFF))
+        .border(if (fav) 1.5.dp else 1.dp, if (fav) Color(0xC0FFD60A) else DS.Edge, shape)
         .hoverable(src).clickable { Nav.push(Route.GameDetail(g)) }.pointerHoverIcon(PointerIcon.Hand)
         .padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -358,7 +360,7 @@ private fun TeamLine(g: Game, t: com.dekstream.desktop.data.Team, o: com.dekstre
     val lost = g.state == "post" && (t.score?.toIntOrNull() ?: 0) < (o.score?.toIntOrNull() ?: 0)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Img(t.logo, Modifier.size(22.dp), fit = true)
-        Text("  " + t.short, color = if (lost) DS.Dim else DS.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+        Text("  " + t.short + if (Store.isFavTeam(g.league, t)) "  ★" else "", color = if (lost) DS.Dim else DS.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
         t.record?.let { Text(it + "  ", color = DS.Faint, fontSize = 11.sp) }
         if (g.state != "pre") Text(t.score ?: "0", color = if (lost) DS.Dim else DS.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }

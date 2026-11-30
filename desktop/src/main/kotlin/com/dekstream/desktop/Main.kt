@@ -64,6 +64,7 @@ import com.dekstream.desktop.ui.Tab
 import com.dekstream.desktop.ui.VodGridScreen
 import com.dekstream.desktop.ui.rememberHover
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 fun main() {
     Store.load()
@@ -113,8 +114,9 @@ fun App() {
             "player" -> Nav.play(Catalog.liveRequest(Catalog.channels.first()))
         }
     }
-    // Refresh the guide every few hours while the app is open.
+    // Refresh the guide every few hours while the app is open, and look for app updates.
     LaunchedEffect(Unit) { while (true) { delay(30 * 60_000L); Catalog.refreshGuideIfStale() } }
+    LaunchedEffect(Unit) { if (smoke == null) while (true) { com.dekstream.desktop.data.Updater.check(); delay(6 * 3600_000L) } }
     Box(Modifier.fillMaxSize()) {
         AmbientBackground()
         Row(Modifier.fillMaxSize()) {
@@ -139,6 +141,36 @@ fun App() {
             }
         }
         Nav.playing?.let { PlayerScreen(it) }
+        com.dekstream.desktop.data.Updater.available?.let { UpdateDialog(it) }
+    }
+}
+
+@Composable
+private fun UpdateDialog(u: com.dekstream.desktop.data.Updater.Update) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val up = com.dekstream.desktop.data.Updater
+    var failed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (up.downloading == null) up.skip(u) }) {
+        Column(Modifier.width(440.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF1B1C22)).padding(26.dp)) {
+            Text("DekTV ${u.version} is available", color = DS.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("You have ${up.currentVersion}. The installer will update DekTV and keep your settings.", color = DS.Dim, fontSize = 14.sp,
+                modifier = Modifier.padding(top = 8.dp, bottom = 18.dp))
+            up.downloading?.let { f ->
+                com.dekstream.desktop.ui.ProgressLine(f, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = DS.Accent, height = 6.dp)
+                Text("Downloading… ${(f * 100).toInt()}%", color = DS.Dim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp))
+            }
+            if (failed) Text("The download didn't finish. Try again, or get it from GitHub.", color = DS.Live, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp, Alignment.End)) {
+                com.dekstream.desktop.ui.ActionButton("Later", null) { up.skip(u) }
+                com.dekstream.desktop.ui.ActionButton(if (up.downloading != null) "Downloading…" else "Update now", null, primary = true) {
+                    if (up.downloading != null) return@ActionButton
+                    failed = false
+                    scope.launch {
+                        if (up.install(u)) { Store.save(); kotlin.system.exitProcess(0) } else failed = true
+                    }
+                }
+            }
+        }
     }
 }
 

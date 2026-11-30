@@ -23,6 +23,8 @@ private data class Saved(
     val volume: Int = 100,
     val homeOrder: List<String>? = null,
     val homeHidden: List<String> = emptyList(),
+    val favTeams: List<String> = emptyList(),
+    val skippedUpdate: Int = 0,
 )
 
 /** Everything the user sets up, saved as JSON in %APPDATA%\DekTV (nothing is preset in the app). */
@@ -42,6 +44,9 @@ object Store {
     var volume by mutableStateOf(100)
     var homeOrder by mutableStateOf<List<String>?>(null)
     var homeHidden by mutableStateOf<List<String>>(emptyList())
+    /** Favourite teams as "league:ABBR"; their games are highlighted and listed first. */
+    val favTeams = mutableStateListOf<String>()
+    var skippedUpdate by mutableStateOf(0)
 
     val active: Source? get() = sources.firstOrNull { it.id == activeId } ?: sources.firstOrNull()
 
@@ -55,11 +60,12 @@ object Store {
         resume.clear(); s.resume.forEach { resume[it.key] = it }
         tmdbKey = s.tmdbKey; leagues = s.leagues; glass = s.glass; volume = s.volume
         homeOrder = s.homeOrder; homeHidden = s.homeHidden
+        favTeams.clear(); favTeams += s.favTeams; skippedUpdate = s.skippedUpdate
     }
 
     fun save() {
         val s = Saved(sources.toList(), activeId, favorites.toList(), recents.toList(), library.toList(),
-            resume.values.sortedByDescending { it.updatedAt }.take(200), tmdbKey, leagues, glass, volume, homeOrder, homeHidden)
+            resume.values.sortedByDescending { it.updatedAt }.take(200), tmdbKey, leagues, glass, volume, homeOrder, homeHidden, favTeams.toList(), skippedUpdate)
         runCatching {
             val tmp = File(dir, "settings.json.tmp")
             tmp.writeText(Net.json.encodeToString(s))
@@ -98,4 +104,10 @@ object Store {
         save()
     }
     fun removeResume(key: String) { resume.remove(key); save() }
+
+    fun teamKey(l: League, t: Team) = "${l.key}:${t.abbr.uppercase()}"
+    fun isFavTeam(l: League, t: Team) = teamKey(l, t) in favTeams
+    fun toggleFavTeam(l: League, t: Team) { val k = teamKey(l, t); if (!favTeams.remove(k)) favTeams += k; save() }
+    fun hasFav(g: Game) = isFavTeam(g.league, g.home) || isFavTeam(g.league, g.away)
+    fun favFirst(list: List<Game>) = list.filter { hasFav(it) } + list.filter { !hasFav(it) }
 }
