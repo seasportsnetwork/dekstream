@@ -92,14 +92,18 @@ enum TMDB {
         return e
     }
 
-    /// The title's logo art (transparent PNG), English first.
-    static func logo(tv: Bool, title: String) async -> String? {
+    /// Hero art: the title logo (transparent PNG, English first) and a text-free poster.
+    static func heroArt(tv: Bool, title: String) async -> (logo: String?, poster: String?) {
         guard hasKey, let id = await findId(tv, tmdbId: nil, title: title, year: nil),
-              let o = try? await get("\(tv ? "tv" : "movie")/\(id)/images", "include_image_language=en,null", ttl: 24 * 3600) else { return nil }
+              let o = try? await get("\(tv ? "tv" : "movie")/\(id)/images", "include_image_language=en,null", ttl: 24 * 3600) else { return (nil, nil) }
         let logos = o.arr("logos")
-        let pick = logos.first { $0.str("iso_639_1") == "en" && ($0.str("file_path") ?? "").hasSuffix(".png") }
+        let lg = logos.first { $0.str("iso_639_1") == "en" && ($0.str("file_path") ?? "").hasSuffix(".png") }
             ?? logos.first { $0.str("iso_639_1") == "en" } ?? logos.first
-        return pick?.str("file_path").map { "https://image.tmdb.org/t/p/w500\($0)" }
+        // Posters with no language have no title printed on them.
+        let clean = o.arr("posters").filter { $0.str("iso_639_1") == nil }
+            .max { (($0["vote_average"] as? NSNumber)?.doubleValue ?? 0) < (($1["vote_average"] as? NSNumber)?.doubleValue ?? 0) }
+        return (lg?.str("file_path").map { "https://image.tmdb.org/t/p/w500\($0)" },
+                clean?.str("file_path").map { "https://image.tmdb.org/t/p/w780\($0)" })
     }
 
     /// Trending this week (with a key) as (title, year); otherwise Cinemeta's popular list.

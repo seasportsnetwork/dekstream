@@ -28,12 +28,12 @@ struct HomeView: View {
     private var visibleSections: [HomeSection] { store.homeSections.filter { !store.homeHidden.contains($0.rawValue) } }
     private var cinematic: Bool { store.heroStyle == "cinematic" }
     /// Full-screen hero pinned under the status bar: cinematic style with Featured as the first section.
-    private var heroOnTop: Bool { cinematic && visibleSections.first == .featured && store.showMoviesOnHome && !features.isEmpty }
+    private var heroOnTop: Bool { cinematic && visibleSections.contains(.featured) && store.showMoviesOnHome && !features.isEmpty }
 
     /// One Home section, in whatever order the user arranged them.
     @ViewBuilder private func section(_ sec: HomeSection) -> some View {
         switch sec {
-        case .quickLinks: quickLinks
+        case .quickLinks: if !heroOnTop { quickLinks }
         case .featured: if store.showMoviesOnHome && !features.isEmpty && !heroOnTop { hero(top: 0) }
         case .liveGame:
             if let g = games.first(where: \.isLive) {
@@ -996,6 +996,7 @@ struct CinematicHero: View {
     var topInset: CGFloat = 0
     let onOpen: () -> Void
     @State private var logo: String?
+    @State private var art: String?
     @State private var meta: [String] = []
 
     private var fallbackMeta: [String] {
@@ -1006,7 +1007,7 @@ struct CinematicHero: View {
 
     var body: some View {
         Color.clear
-            .overlay { Img(url: feature.poster).allowsHitTesting(false) }
+            .overlay { Img(url: art ?? feature.poster).allowsHitTesting(false).animation(.easeOut(duration: 0.3), value: art) }
             .clipped()
             // Darken behind the text, then fade the art into the page.
             .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.18),
@@ -1016,6 +1017,8 @@ struct CinematicHero: View {
                                  startPoint: .top, endPoint: .bottom))
             .overlay(alignment: .bottom) {
                 VStack(spacing: 14) {
+                    // Only over text-free art: the regular poster already has the title printed on it.
+                    if art != nil {
                     Group {
                         if let l = logo {
                             Img(url: l, mode: .fit).frame(maxWidth: 260, maxHeight: 110)
@@ -1026,6 +1029,7 @@ struct CinematicHero: View {
                         }
                     }
                     .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                    }
                     Text((meta.isEmpty ? fallbackMeta : meta).joined(separator: "  •  "))
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
                         .shadow(color: .black.opacity(0.5), radius: 6)
@@ -1042,10 +1046,11 @@ struct CinematicHero: View {
             .onTapGesture(perform: onOpen)
             .task(id: feature.id) {
                 let tv = feature.kind == "series"
-                async let l = TMDB.logo(tv: tv, title: feature.title)
+                async let a = TMDB.heroArt(tv: tv, title: feature.title)
                 async let ex = TMDB.extras(tv: tv, tmdbId: nil, title: feature.title, year: nil)
-                let (lg, e) = await (l, ex)
-                logo = lg
+                let (h, e) = await (a, ex)
+                logo = h.logo
+                art = h.poster
                 if let e {
                     var m = [tv ? "Series" : "Movie"]
                     if let g = e.genres.first { m.append(g) }
