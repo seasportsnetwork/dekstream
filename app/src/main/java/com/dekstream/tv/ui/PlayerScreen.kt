@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.dekstream.tv.ui
 
 import androidx.compose.foundation.border
@@ -670,7 +672,6 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
                                 Text(desc, color = Color.White.copy(alpha = 0.82f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2,
                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                             }
-                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (current.isLive) LiveBadge()
