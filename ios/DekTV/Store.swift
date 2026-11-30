@@ -40,7 +40,8 @@ final class AppStore: ObservableObject {
     @Published var libraryKind: Int { didSet { d.set(libraryKind, forKey: "libraryKind") } }
     @Published var showMoviesOnHome: Bool { didSet { d.set(showMoviesOnHome, forKey: "homeMovies") } }
     /// Featured carousel on Home: wide landscape art (default) or tall posters.
-    @Published var heroPoster: Bool { didSet { d.set(heroPoster, forKey: "heroPoster") } }
+    /// Featured style on Home: "cinematic" (full screen, default), "landscape" or "poster".
+    @Published var heroStyle: String { didSet { d.set(heroStyle, forKey: "heroStyle") } }
 
     // Per playlist
     @Published var favorites: [Int] = [] { didSet { d.set(favorites, forKey: key("favs")) } }
@@ -58,7 +59,7 @@ final class AppStore: ObservableObject {
         homeOrder = d.stringArray(forKey: "homeOrder") ?? HomeSection.allCases.map(\.rawValue)
         homeHidden = d.stringArray(forKey: "homeHidden") ?? []
         favTeams = d.stringArray(forKey: "favTeams") ?? []
-        heroPoster = d.bool(forKey: "heroPoster")
+        heroStyle = d.string(forKey: "heroStyle") ?? "cinematic"
         librarySort = d.integer(forKey: "librarySort")
         glass = d.object(forKey: "glass") as? Bool ?? true
         libraryKind = d.integer(forKey: "libraryKind")

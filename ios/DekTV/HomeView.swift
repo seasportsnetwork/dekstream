@@ -23,12 +23,18 @@ struct HomeView: View {
     @State private var showFeature = false
     @State private var showCustomize = false
     @State private var showAllGames = false
+    @State private var scrolledPastHero = false
+
+    private var visibleSections: [HomeSection] { store.homeSections.filter { !store.homeHidden.contains($0.rawValue) } }
+    private var cinematic: Bool { store.heroStyle == "cinematic" }
+    /// Full-screen hero pinned under the status bar: cinematic style with Featured as the first section.
+    private var heroOnTop: Bool { cinematic && visibleSections.first == .featured && store.showMoviesOnHome && !features.isEmpty }
 
     /// One Home section, in whatever order the user arranged them.
     @ViewBuilder private func section(_ sec: HomeSection) -> some View {
         switch sec {
         case .quickLinks: quickLinks
-        case .featured: if store.showMoviesOnHome && !features.isEmpty { hero }
+        case .featured: if store.showMoviesOnHome && !features.isEmpty && !heroOnTop { hero(top: 0) }
         case .liveGame:
             if let g = games.first(where: \.isLive) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -61,11 +67,20 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
+          GeometryReader { geo in
+            let safeTop = geo.safeAreaInsets.top
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    header
+                    if heroOnTop {
+                        hero(top: safeTop)
+                            .background(GeometryReader { g in
+                                Color.clear.preference(key: HeroBottomKey.self, value: g.frame(in: .global).maxY)
+                            })
+                    } else {
+                        header.padding(.top, safeTop)
+                    }
                     LazyVStack(alignment: .leading, spacing: 30) {
-                        ForEach(store.homeSections.filter { !store.homeHidden.contains($0.rawValue) }) { sec in
+                        ForEach(visibleSections) { sec in
                             section(sec)
                         }
                         Button { showCustomize = true } label: {
@@ -78,8 +93,25 @@ struct HomeView: View {
                         if catalog.loading { ProgressView().frame(maxWidth: .infinity).padding() }
                         if let e = catalog.error { Text(e).foregroundStyle(DS.live).padding(.horizontal) }
                     }
-                    .padding(.top, 16)
+                    .padding(.top, heroOnTop ? 8 : 16)
                     .padding(.bottom, 40)
+                }
+            }
+            .ignoresSafeArea(.container, edges: .top)
+            .onPreferenceChange(HeroBottomKey.self) { y in
+                let past = y < safeTop + 60
+                if past != scrolledPastHero { withAnimation(.easeInOut(duration: 0.2)) { scrolledPastHero = past } }
+            }
+          }
+            .overlay(alignment: .topTrailing) {
+                // Search and Settings float over the art (respecting the status bar).
+                if heroOnTop {
+                    HStack(spacing: 10) {
+                        headerButton("magnifyingglass") { showSearch = true }
+                        headerButton("gearshape.fill") { showSettings = true }
+                    }
+                    .padding(.trailing, 20).padding(.top, 6)
+                    .opacity(scrolledPastHero ? 0 : 1)
                 }
             }
             .scrollIndicators(.hidden)
@@ -89,6 +121,7 @@ struct HomeView: View {
                 // Frosted strip behind the status bar so the clock never sits on top of content.
                 GeometryReader { g in
                     Rectangle().fill(.ultraThinMaterial)
+                        .opacity(heroOnTop && !scrolledPastHero ? 0 : 1)
                         .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
                         .frame(height: g.safeAreaInsets.top + 14)
                         .ignoresSafeArea(edges: .top)
@@ -167,31 +200,41 @@ struct HomeView: View {
 
     // MARK: hero
 
-    private var hero: some View {
+    private func hero(top: CGFloat) -> some View {
         let list = features
+        let style = store.heroStyle
+        let dots = HStack(spacing: 7) {
+            ForEach(list.indices, id: \.self) { i in
+                Capsule().fill(style == "cinematic" ? Color.white.opacity(i == heroIndex ? 1 : 0.85) : (i == heroIndex ? Color.primary : Color.primary.opacity(0.25)))
+                    .frame(width: i == heroIndex ? (style == "cinematic" ? 28 : 18) : (style == "cinematic" ? 7 : 6), height: style == "cinematic" ? 7 : 6)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: heroIndex)
+        let cinematicHeight = UIScreen.main.bounds.width * 1.2 + top
         return VStack(spacing: 12) {
             TabView(selection: $heroIndex) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, f in
-                    HeroCard(feature: f, landscape: !store.heroPoster,
-                             saved: store.inLibrary(f.kind, f.itemId),
-                             onOpen: { openFeature = f; showFeature = true },
-                             onPlay: {
-                                 if case .movie(let v, _) = f { router.play(catalog.vodRequest(v)) } else { openFeature = f; showFeature = true }
-                             },
-                             onSave: { store.toggleLibrary(f.saved) })
-                        .padding(.horizontal, 24)
-                        .tag(i)
+                    Group {
+                        if style == "cinematic" {
+                            CinematicHero(feature: f, topInset: top, onOpen: { openFeature = f; showFeature = true })
+                        } else {
+                            HeroCard(feature: f, landscape: style == "landscape",
+                                     saved: store.inLibrary(f.kind, f.itemId),
+                                     onOpen: { openFeature = f; showFeature = true },
+                                     onPlay: {
+                                         if case .movie(let v, _) = f { router.play(catalog.vodRequest(v)) } else { openFeature = f; showFeature = true }
+                                     },
+                                     onSave: { store.toggleLibrary(f.saved) })
+                                .padding(.horizontal, 24)
+                        }
+                    }
+                    .tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: store.heroPoster ? 540 : 400)
-            HStack(spacing: 6) {
-                ForEach(list.indices, id: \.self) { i in
-                    Capsule().fill(i == heroIndex ? Color.primary : Color.primary.opacity(0.25))
-                        .frame(width: i == heroIndex ? 18 : 6, height: 6)
-                }
-            }
-            .animation(.easeInOut(duration: 0.25), value: heroIndex)
+            .frame(height: style == "cinematic" ? cinematicHeight : style == "poster" ? 540 : 400)
+            .overlay(alignment: .bottom) { if style == "cinematic" { dots.padding(.bottom, 14) } }
+            if style != "cinematic" { dots }
         }
         .onChange(of: heroIndex) { i in if let f = list[safe: i] { Ambient.shared.show(f.poster) } }
         .task(id: list.count) {
@@ -942,6 +985,77 @@ struct HeroCard: View {
     }
 }
 
+private struct HeroBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = .greatestFiniteMagnitude
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
+}
+
+/// Full-bleed featured page: poster to the edges, title logo, genre line and View Details.
+struct CinematicHero: View {
+    let feature: Feature
+    var topInset: CGFloat = 0
+    let onOpen: () -> Void
+    @State private var logo: String?
+    @State private var meta: [String] = []
+
+    private var fallbackMeta: [String] {
+        var m = [feature.kind == "movie" ? "Movie" : "Series"]
+        if let d = feature.detail { m += d.components(separatedBy: " · ").filter { !$0.hasPrefix("★") } }
+        return m
+    }
+
+    var body: some View {
+        Color.clear
+            .overlay { Img(url: feature.poster).allowsHitTesting(false) }
+            .clipped()
+            // Darken behind the text, then fade the art into the page.
+            .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.18),
+                                            .init(color: .clear, location: 0.45), .init(color: .black.opacity(0.65), location: 0.82)],
+                                    startPoint: .top, endPoint: .bottom))
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.84), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 14) {
+                    Group {
+                        if let l = logo {
+                            Img(url: l, mode: .fit).frame(maxWidth: 260, maxHeight: 110)
+                        } else {
+                            Text(feature.title).font(.system(size: 38, weight: .bold, design: .serif)).foregroundStyle(.white)
+                                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+                                .padding(.horizontal, 30)
+                        }
+                    }
+                    .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                    Text((meta.isEmpty ? fallbackMeta : meta).joined(separator: "  •  "))
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
+                        .shadow(color: .black.opacity(0.5), radius: 6)
+                    Button(action: onOpen) {
+                        Text("View Details").font(.system(size: 17, weight: .bold)).foregroundStyle(.black)
+                            .padding(.horizontal, 26).frame(height: 40)
+                            .background(Color.white.opacity(0.96), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.bottom, 44)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onOpen)
+            .task(id: feature.id) {
+                let tv = feature.kind == "series"
+                async let l = TMDB.logo(tv: tv, title: feature.title)
+                async let ex = TMDB.extras(tv: tv, tmdbId: nil, title: feature.title, year: nil)
+                let (lg, e) = await (l, ex)
+                logo = lg
+                if let e {
+                    var m = [tv ? "Series" : "Movie"]
+                    if let g = e.genres.first { m.append(g) }
+                    if let y = e.year { m.append(y) }
+                    meta = m
+                }
+            }
+    }
+}
+
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
@@ -1007,11 +1121,12 @@ struct CustomizeHomeView: View {
                 Text("Drag the handles to move sections. Movies and series sections also need \"Movies & series on Home\" turned on in Settings.")
             }
             Section {
-                Picker("Featured style", selection: $store.heroPoster) {
-                    Text("Landscape").tag(false)
-                    Text("Poster").tag(true)
+                Picker("Featured style", selection: $store.heroStyle) {
+                    Text("Full screen").tag("cinematic")
+                    Text("Landscape").tag("landscape")
+                    Text("Poster card").tag("poster")
                 }
-            } footer: { Text("Landscape uses wide artwork (best with a TMDB key); Poster shows tall posters.") }
+            } footer: { Text("Full screen fills the top of Home with the poster and title art (keep Featured as the first section). Landscape uses wide artwork. Title logos and wide art need a TMDB key.") }
             Section {
                 Button("Reset to default") { order = HomeSection.allCases; hidden = [] }
             }
