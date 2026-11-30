@@ -60,9 +60,7 @@ struct LiveView: View {
             .navigationTitle("Live TV")
             .glassBackdrop()
             .searchable(text: $query, prompt: "Channels and shows")
-            .navigationDestination(isPresented: $showGuide) {
-                GuideList(channels: items).navigationTitle(categoryName).navigationBarTitleDisplayMode(.inline).glassBackdrop()
-            }
+            .navigationDestination(isPresented: $showGuide) { FullGuideView() }
             .sheet(isPresented: $pickCategory) { CategoryPicker(selection: $category) }
             .onAppear { if store.favorites.isEmpty && category == "__fav" { category = "__all" } }
         }
@@ -219,137 +217,211 @@ struct ChannelGuideRow: View {
     }
 }
 
+/// Horizontal scroll position of the guide, kept out of the rows so scrolling doesn't redraw them.
+final class GuideScroll: ObservableObject { @Published var x: CGFloat = 0 }
+
+/// Full-screen guide with its own group picker, so you can switch groups without leaving it.
+struct FullGuideView: View {
+    @EnvironmentObject var catalog: Catalog
+    @EnvironmentObject var store: AppStore
+    @AppStorage("liveCategory") private var category: String = "__fav"
+    @State private var pick = false
+    private var channels: [Channel] {
+        switch category {
+        case "__fav": return store.favorites.compactMap(catalog.channel)
+        case "__recent": return store.recents.compactMap(catalog.channel)
+        case "__all": return catalog.channels
+        default: return catalog.channels(in: category)
+        }
+    }
+    private var name: String {
+        switch category {
+        case "__fav": return "Favorites"
+        case "__recent": return "Recent"
+        case "__all": return "All channels"
+        default: return catalog.liveCats.first { $0.id == category }.map { cleanTitle($0.name) } ?? "Channels"
+        }
+    }
+    var body: some View {
+        GuideList(channels: channels)
+            .id(category)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Button { pick = true } label: {
+                        HStack(spacing: 5) {
+                            Text(name).font(.headline).lineLimit(1)
+                            Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
+            }
+            .glassBackdrop()
+            .sheet(isPresented: $pick) { CategoryPicker(selection: $category) }
+    }
+}
+
 /// TV-style guide: channels down the side, programmes across a shared timeline, the time row pinned on top,
 /// the channel column pinned on the left, and a line marking now.
 struct GuideList: View {
     let channels: [Channel]
-    @EnvironmentObject var catalog: Catalog
     @EnvironmentObject var router: Router
-    private let perHour: CGFloat = 260
-    private let rowH: CGFloat = 66
-    private let colW: CGFloat = 96
-    private let hours: Double = 8
-    @State private var hOffset: CGFloat = 0
+    @EnvironmentObject var catalog: Catalog
+    @StateObject private var scroll = GuideScroll()
     @State private var picked: (Channel, Program)?
     @State private var showPicked = false
-    private var start: Date {
-        let n = Date()
-        let half = floor(n.timeIntervalSince1970 / 1800) * 1800
+    @State private var start: Date = {
+        let half = floor(Date().timeIntervalSince1970 / 1800) * 1800
         return Date(timeIntervalSince1970: half)
-    }
+    }()
+    static let perHour: CGFloat = 260
+    static let rowH: CGFloat = 66
+    static let colW: CGFloat = 96
+    static let hours: Double = 8
 
     var body: some View {
-        let start = self.start
-        let width = colW + perHour * hours
+        let width = Self.colW + Self.perHour * Self.hours
         ScrollView(.horizontal, showsIndicators: false) {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     Section {
                         ForEach(channels) { c in
-                            row(c, start: start).frame(height: rowH)
+                            GuideRow(channel: c, start: start, scroll: scroll) { p in
+                                if p.isNow { router.play(catalog.liveRequest(c)) } else { picked = (c, p); showPicked = true }
+                            } onChannel: { router.play(catalog.liveRequest(c)) }
                         }
                         Color.clear.frame(height: 90)
-                    } header: { header(start: start) }
+                    } header: { GuideHeader(start: start, scroll: scroll) }
                 }
                 .frame(width: width, alignment: .leading)
-                .overlay(alignment: .topLeading) { nowLine(start: start) }
+                .overlay(alignment: .topLeading) { NowLine(start: start) }
                 .background(GeometryReader { g in
                     Color.clear.preference(key: GuideOffsetKey.self, value: g.frame(in: .named("guide")).minX)
                 })
             }
         }
         .coordinateSpace(name: "guide")
-        .onPreferenceChange(GuideOffsetKey.self) { hOffset = max(0, -$0) }
+        .onPreferenceChange(GuideOffsetKey.self) { v in
+            let x = max(0, -v)
+            if abs(x - scroll.x) > 0.5 { scroll.x = x }
+        }
         .confirmationDialog(picked?.1.title ?? "", isPresented: $showPicked, titleVisibility: .visible) {
             if let (c, _) = picked { Button("Watch \(cleanTitle(c.name)) now") { router.play(catalog.liveRequest(c)) } }
         } message: {
             if let (_, p) = picked { Text("\(p.start.timeText) – \(p.end.timeText)" + (p.desc.map { "\n\n" + $0 } ?? "")) }
         }
     }
+}
 
-    private func header(start: Date) -> some View {
+private struct NowLine: View {
+    let start: Date
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { ctx in
+            let x = GuideList.colW + ctx.date.timeIntervalSince(start) / 3600 * GuideList.perHour
+            Rectangle().fill(DS.live).frame(width: 2).frame(maxHeight: .infinity).offset(x: x).allowsHitTesting(false)
+        }
+    }
+}
+
+private struct GuideHeader: View {
+    let start: Date
+    @ObservedObject var scroll: GuideScroll
+    var body: some View {
         HStack(spacing: 0) {
             Text(Date().formatted(.dateTime.weekday(.abbreviated)).uppercased())
                 .font(.caption2.weight(.bold)).foregroundStyle(DS.dim)
-                .frame(width: colW, height: 34)
-                .background(.ultraThinMaterial)
-                .offset(x: hOffset).zIndex(1)
-            ForEach(0..<Int(hours * 2), id: \.self) { k in
+                .frame(width: GuideList.colW, height: 34)
+                .background(Color(white: 0.1).opacity(0.96))
+                .offset(x: scroll.x).zIndex(1)
+            ForEach(0..<Int(GuideList.hours * 2), id: \.self) { k in
                 Text(start.addingTimeInterval(Double(k) * 1800).timeText)
                     .font(.caption.weight(.semibold)).foregroundStyle(DS.dim)
                     .padding(.leading, 8)
-                    .frame(width: perHour / 2, height: 34, alignment: .leading)
+                    .frame(width: GuideList.perHour / 2, height: 34, alignment: .leading)
                     .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 12) }
             }
         }
-        .background(.ultraThinMaterial)
+        .background(Color(white: 0.08).opacity(0.94))
     }
+}
 
-    private func nowLine(start: Date) -> some View {
-        let x = colW + Date().timeIntervalSince(start) / 3600 * perHour
-        return Rectangle().fill(DS.live).frame(width: 2).frame(maxHeight: .infinity)
-            .offset(x: x).allowsHitTesting(false)
+/// The channel logo cell; the only part that follows the horizontal scroll.
+private struct PinnedLogo: View {
+    let channel: Channel
+    @ObservedObject var scroll: GuideScroll
+    let onTap: () -> Void
+    var body: some View {
+        Button(action: onTap) {
+            LogoArt(url: channel.icon, scale: 0.72)
+                .frame(width: GuideList.colW - 12, height: GuideList.rowH - 10)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(width: GuideList.colW, height: GuideList.rowH)
+                .background(Color(white: 0.06).opacity(0.92))
+        }
+        .buttonStyle(.plain)
+        .offset(x: scroll.x)
     }
+}
 
-    private func row(_ c: Channel, start: Date) -> some View {
-        let end = start.addingTimeInterval(hours * 3600)
-        let progs = catalog.programs(c).filter { $0.end > start && $0.start < end }
-        return ZStack(alignment: .topLeading) {
+/// One channel's programmes. Drawn once; horizontal scrolling only moves its logo.
+private struct GuideRow: View {
+    let channel: Channel
+    let start: Date
+    let scroll: GuideScroll
+    let onProgram: (Program) -> Void
+    let onChannel: () -> Void
+    @EnvironmentObject var catalog: Catalog
+
+    var body: some View {
+        let end = start.addingTimeInterval(GuideList.hours * 3600)
+        let progs = catalog.programs(channel).filter { $0.end > start && $0.start < end }
+        let ph = GuideList.perHour, rowH = GuideList.rowH, colW = GuideList.colW
+        ZStack(alignment: .topLeading) {
             Color.clear
             if progs.isEmpty {
-                Button { router.play(catalog.liveRequest(c)) } label: {
+                Button(action: onChannel) {
                     HStack(spacing: 6) {
                         Circle().fill(DS.live).frame(width: 6, height: 6)
-                        Text("Live now · \(cleanTitle(c.name))").font(.footnote.weight(.semibold)).lineLimit(1)
+                        Text("Live now · \(cleanTitle(channel.name))").font(.footnote.weight(.semibold)).lineLimit(1)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12)
-                    .frame(width: perHour * 2 - 4, height: rowH - 8, alignment: .leading)
+                    .frame(width: ph * 2 - 4, height: rowH - 8, alignment: .leading)
                     .background(DS.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .offset(x: colW + 2, y: 4)
             }
             ForEach(progs) { p in
-                let x = max(0, p.start.timeIntervalSince(start)) / 3600 * perHour
-                let w = max(30, min(p.end, end).timeIntervalSince(max(p.start, start)) / 3600 * perHour - 4)
-                Button {
-                    if p.isNow { router.play(catalog.liveRequest(c)) } else { picked = (c, p); showPicked = true }
-                } label: {
+                let x = max(0, p.start.timeIntervalSince(start)) / 3600 * ph
+                let w = max(30, min(p.end, end).timeIntervalSince(max(p.start, start)) / 3600 * ph - 4)
+                Button { onProgram(p) } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(p.title).font(.footnote.weight(.semibold)).lineLimit(1)
-                        Text(p.isNow ? "Now · until \(p.end.timeText)" : p.start.timeText).font(.caption2).foregroundStyle(p.isNow ? Color.primary.opacity(0.8) : DS.dim).lineLimit(1)
+                        Text(p.isNow ? "Now · until \(p.end.timeText)" : p.start.timeText).font(.caption2)
+                            .foregroundStyle(p.isNow ? Color.primary.opacity(0.8) : DS.dim).lineLimit(1)
                     }
                     .padding(.horizontal, 10)
                     .frame(width: w, height: rowH - 8, alignment: .leading)
                     .background(alignment: .leading) {
+                        // Flat fills: frosted material on hundreds of blocks made scrolling stutter.
                         if p.isNow {
-                            GeometryReader { g in
-                                ZStack(alignment: .leading) {
-                                    DS.accent.opacity(0.22)
-                                    DS.accent.opacity(0.18).frame(width: g.size.width * p.progress)
-                                }
+                            ZStack(alignment: .leading) {
+                                DS.accent.opacity(0.24)
+                                DS.accent.opacity(0.18).frame(width: w * p.progress)
                             }
-                        } else { Rectangle().fill(.ultraThinMaterial) }
+                        } else { Color.white.opacity(0.08) }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .offset(x: colW + x + 2, y: 4)
             }
-            // Channel column, kept on the left while the timeline scrolls.
-            Button { router.play(catalog.liveRequest(c)) } label: {
-                LogoArt(url: c.icon, scale: 0.72)
-                    .frame(width: colW - 12, height: rowH - 10)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .frame(width: colW, height: rowH)
-                    .background(Color.black.opacity(0.35))
-            }
-            .buttonStyle(.plain)
-            .offset(x: hOffset)
-            .zIndex(1)
+            PinnedLogo(channel: channel, scroll: scroll, onTap: onChannel).zIndex(1)
         }
-        .task(id: c.streamId) { await catalog.ensureShort(c) }
+        .frame(height: rowH)
+        .task(id: channel.streamId) { await catalog.ensureShort(channel) }
     }
 }
 

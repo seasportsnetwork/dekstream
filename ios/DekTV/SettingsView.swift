@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var adding = false
     @State private var copying = false
     @State private var pickLeagues = false
+    @State private var updateStatus: String?
 
     private var guideStatus: String {
         if catalog.guideLoading { return "Updating…" }
@@ -53,6 +54,10 @@ struct SettingsView: View {
                     SettingRow(icon: "sportscourt.fill", color: .red, title: "Leagues",
                                subtitle: store.homeLeagues.map { "\($0.count) chosen" } ?? "All leagues", chevron: true)
                 }
+                NavigationLink { FavTeamsView() } label: {
+                    SettingRow(icon: "star.fill", color: .yellow, title: "Favorite teams",
+                               subtitle: store.favTeams.isEmpty ? "Star teams on any game page" : "\(store.favTeams.count) team\(store.favTeams.count == 1 ? "" : "s")")
+                }
             } header: { SettingHeader("Home Screen") }
 
             Section {
@@ -70,6 +75,12 @@ struct SettingsView: View {
             Section {
                 SettingRow(icon: "info.circle.fill", color: .gray, title: "Version",
                            subtitle: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0")
+                Button {
+                    updateStatus = "Checking…"
+                    Task { updateStatus = await Updater.shared.check(force: true) == nil ? "You're up to date" : nil }
+                } label: {
+                    SettingRow(icon: "arrow.down.circle.fill", color: .blue, title: "Check for updates", subtitle: updateStatus)
+                }
             } header: { SettingHeader("About") } footer: { Text("DekTV for iPhone. New versions are published on GitHub as DekTV.ipa.") }
         }
         .listStyle(.insetGrouped)
@@ -307,5 +318,29 @@ struct QRScanner: UIViewControllerRepresentable {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             onCode?(s)
         }
+    }
+}
+
+struct FavTeamsView: View {
+    @EnvironmentObject var store: AppStore
+    var body: some View {
+        List {
+            if store.favTeams.isEmpty {
+                Text("Open any game and tap the star next to a team.").foregroundStyle(DS.dim)
+            }
+            ForEach(store.favTeams, id: \.self) { k in
+                let parts = k.split(separator: ":")
+                HStack {
+                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                    Text(parts.count == 2 ? String(parts[1]) : k).font(.headline)
+                    Spacer()
+                    Text(parts.first.flatMap { League.byKey(String($0))?.short } ?? "").foregroundStyle(DS.dim)
+                }
+            }
+            .onDelete { store.favTeams.remove(atOffsets: $0) }
+        }
+        .navigationTitle("Favorite teams")
+        .glassBackdrop()
+        .toolbar { EditButton() }
     }
 }

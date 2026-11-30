@@ -33,8 +33,20 @@ final class Catalog: ObservableObject {
         guard let p = provider else { return }
         shortAsked[c.streamId] = Date()
         let list = await p.shortGuide(c)
-        if !list.isEmpty { short[c.streamId] = list }
+        guard !list.isEmpty else { return }
+        // Batch updates: each one redraws every screen that shows listings, so apply them together.
+        pendingShort[c.streamId] = list
+        if flushTask == nil {
+            flushTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                short.merge(pendingShort) { _, new in new }
+                pendingShort = [:]
+                flushTask = nil
+            }
+        }
     }
+    private var pendingShort: [Int: [Program]] = [:]
+    private var flushTask: Task<Void, Never>?
 
     private(set) var provider: Provider?
     private var sourceId: String?

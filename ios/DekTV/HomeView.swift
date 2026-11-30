@@ -219,7 +219,7 @@ struct HomeView: View {
                 if !t.isEmpty || !next.isEmpty || league != nil {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(label(l, today: t, next: next)).font(.caption.weight(.bold)).foregroundStyle(DS.dim)
-                        let list = t.isEmpty ? Array(next.prefix(league == nil ? 2 : 20)) : t
+                        let list = store.favFirst(t.isEmpty ? Array(next.prefix(league == nil ? 2 : 20)) : t)
                         if league == nil {
                             // All leagues: one sliding row per league.
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -490,6 +490,7 @@ struct SpotlightCard: View {
 /// Compact score card for the two-across grid: status and network on top, teams and scores below.
 struct GridScore: View {
     let game: Game
+    @EnvironmentObject var store: AppStore
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -503,6 +504,7 @@ struct GridScore: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(store.hasFav(game) ? Color.yellow.opacity(0.75) : .clear, lineWidth: 1.5))
     }
     private func row(_ t: Team) -> some View {
         let lead = game.state == "post" && (Int(t.score ?? "") ?? 0) > (Int((t.abbr == game.home.abbr ? game.away : game.home).score ?? "") ?? 0)
@@ -521,6 +523,7 @@ struct GridScore: View {
 struct MiniScore: View {
     let game: Game
     var full = false
+    @EnvironmentObject var store: AppStore
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
@@ -537,6 +540,7 @@ struct MiniScore: View {
         .padding(full ? 12 : 10)
         .frame(maxWidth: full ? .infinity : nil)
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(store.hasFav(game) ? Color.yellow.opacity(0.75) : .clear, lineWidth: 1.5))
     }
     private func row(_ t: Team) -> some View {
         HStack(spacing: 6) {

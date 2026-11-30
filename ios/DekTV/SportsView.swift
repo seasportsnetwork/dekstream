@@ -12,10 +12,10 @@ struct SportsView: View {
     private var date: Date { Calendar.current.date(byAdding: .day, value: dayOffset, to: Date()) ?? Date() }
 
     var body: some View {
-        let live = games.filter(\.isLive)
-        let upcoming = games.filter { $0.state == "pre" }.sorted { $0.start < $1.start }
-        let finals = games.filter { $0.state == "post" }
-        let featured = live.first ?? upcoming.first ?? finals.first
+        let live = store.favFirst(games.filter(\.isLive))
+        let upcoming = store.favFirst(games.filter { $0.state == "pre" }.sorted { $0.start < $1.start })
+        let finals = store.favFirst(games.filter { $0.state == "post" })
+        let featured = games.first(where: { store.hasFav($0) && $0.isLive }) ?? live.first ?? games.first(where: { store.hasFav($0) && $0.state == "pre" }) ?? upcoming.first ?? finals.first
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -227,6 +227,7 @@ struct FeaturedGameCard: View {
 /// Frosted score card: away and home with scores on the left, status and network on the right.
 struct GlassScoreCard: View {
     let game: Game
+    @EnvironmentObject var store: AppStore
     var body: some View {
         HStack(spacing: 12) {
             if let c = Color(hex: game.isLive ? game.home.color : nil) {
@@ -246,13 +247,17 @@ struct GlassScoreCard: View {
         }
         .padding(14)
         .glassCard(18)
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(store.hasFav(game) ? Color.yellow.opacity(0.75) : .clear, lineWidth: 1.5))
     }
     private func line(_ t: Team, vs o: Team) -> some View {
         let lost = game.state == "post" && (Int(t.score ?? "") ?? 0) < (Int(o.score ?? "") ?? 0)
         return HStack(spacing: 10) {
             Img(url: t.logo, mode: .fit).frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 1) {
-                Text(t.short).font(.subheadline.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(t.short).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if store.isFavTeam(game.league, t) { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow) }
+                }
                 if let r = t.record { Text(r).font(.caption2).foregroundStyle(DS.dim) }
             }
             Spacer(minLength: 4)
@@ -292,6 +297,7 @@ struct GameRow: View {
 
 struct GameDetailView: View {
     let game: Game
+    @EnvironmentObject var store: AppStore
     @EnvironmentObject var catalog: Catalog
     @EnvironmentObject var router: Router
     var body: some View {
@@ -300,6 +306,19 @@ struct GameDetailView: View {
             Section {
                 SpotlightCard(game: game).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).allowsHitTesting(false)
             }
+            Section {
+                ForEach([game.away, game.home], id: \.abbr) { t in
+                    let on = store.isFavTeam(game.league, t)
+                    Button { store.toggleFavTeam(game.league, t) } label: {
+                        HStack(spacing: 12) {
+                            Img(url: t.logo, mode: .fit).frame(width: 28, height: 28)
+                            Text(t.name).foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: on ? "star.fill" : "star").foregroundStyle(on ? Color.yellow : DS.dim)
+                        }
+                    }
+                }
+            } header: { Text("Favorite teams") } footer: { Text("Favorite teams' games are highlighted and shown first on Home and in Sports.") }
             if !game.broadcasts.isEmpty {
                 Section("On TV") { Text(game.broadcasts.joined(separator: " · ")).font(.subheadline) }
             }

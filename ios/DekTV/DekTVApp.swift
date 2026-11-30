@@ -15,9 +15,13 @@ struct DekTVApp: App {
                 .environmentObject(router)
                 .preferredColorScheme(store.lightMode ? .light : .dark)
                 .tint(DS.accent)
+                .modifier(UpdatePrompt())
         }
         .onChange(of: phase) { p in
-            if p == .active { Task { await Catalog.shared.refreshGuideIfStale() } }
+            if p == .active {
+                Task { await Catalog.shared.refreshGuideIfStale() }
+                Task { _ = await Updater.shared.check() }
+            }
         }
     }
 }
@@ -77,6 +81,20 @@ struct WelcomeView: View {
             }
             .sheet(isPresented: $adding) { NavigationStack { SourceEditView(source: nil) } }
             .sheet(isPresented: $copying) { NavigationStack { CopySetupView() } }
+        }
+    }
+}
+
+/// "Update available" sheet, shown when GitHub has a newer build.
+struct UpdatePrompt: ViewModifier {
+    @ObservedObject private var up = Updater.shared
+    @Environment(\.openURL) private var openURL
+    func body(content: Content) -> some View {
+        content.alert(item: Binding(get: { up.available }, set: { if $0 == nil { up.available = nil } })) { u in
+            Alert(title: Text("DekTV \(u.version) is available"),
+                  message: Text("Download the new version, then install it the same way you installed DekTV."),
+                  primaryButton: .default(Text("Download")) { openURL(u.url); up.available = nil },
+                  secondaryButton: .cancel(Text("Later")) { up.skip(u) })
         }
     }
 }

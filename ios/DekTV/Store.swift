@@ -18,6 +18,17 @@ final class AppStore: ObservableObject {
     /// Home sections in the order the user arranged them, and the ones they turned off.
     @Published var homeOrder: [String] { didSet { d.set(homeOrder, forKey: "homeOrder") } }
     @Published var homeHidden: [String] { didSet { d.set(homeHidden, forKey: "homeHidden") } }
+    /// Favourite teams as "league:ABBR" (e.g. "nfl:SEA"); their games are highlighted and listed first.
+    @Published var favTeams: [String] { didSet { d.set(favTeams, forKey: "favTeams") } }
+    func teamKey(_ l: League, _ t: Team) -> String { "\(l.key):\(t.abbr.uppercased())" }
+    func isFavTeam(_ l: League, _ t: Team) -> Bool { favTeams.contains(teamKey(l, t)) }
+    func toggleFavTeam(_ l: League, _ t: Team) {
+        let k = teamKey(l, t)
+        if let i = favTeams.firstIndex(of: k) { favTeams.remove(at: i) } else { favTeams.append(k) }
+    }
+    func hasFav(_ g: Game) -> Bool { isFavTeam(g.league, g.home) || isFavTeam(g.league, g.away) }
+    /// Favourite teams' games first, keeping the original order otherwise.
+    func favFirst(_ games: [Game]) -> [Game] { games.filter(hasFav) + games.filter { !hasFav($0) } }
     var homeSections: [HomeSection] {
         let known = homeOrder.compactMap(HomeSection.init(rawValue:))
         return known + HomeSection.allCases.filter { !known.contains($0) }
@@ -44,6 +55,7 @@ final class AppStore: ObservableObject {
         homeLeagues = d.stringArray(forKey: "homeLeagues")
         homeOrder = d.stringArray(forKey: "homeOrder") ?? HomeSection.allCases.map(\.rawValue)
         homeHidden = d.stringArray(forKey: "homeHidden") ?? []
+        favTeams = d.stringArray(forKey: "favTeams") ?? []
         librarySort = d.integer(forKey: "librarySort")
         glass = d.object(forKey: "glass") as? Bool ?? true
         libraryKind = d.integer(forKey: "libraryKind")
