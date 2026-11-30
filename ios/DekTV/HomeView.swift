@@ -85,6 +85,16 @@ struct HomeView: View {
             .scrollIndicators(.hidden)
             .refreshable { await catalog.ensure(store.active, force: true); await loadScores(); await loadTop10() }
             .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .top) {
+                // Frosted strip behind the status bar so the clock never sits on top of content.
+                GeometryReader { g in
+                    Rectangle().fill(.ultraThinMaterial)
+                        .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
+                        .frame(height: g.safeAreaInsets.top + 14)
+                        .ignoresSafeArea(edges: .top)
+                }
+                .allowsHitTesting(false)
+            }
             .glassBackdrop()
             .navigationDestination(isPresented: $showSearch) { SearchView() }
             .navigationDestination(isPresented: $showFeature) {
@@ -162,7 +172,7 @@ struct HomeView: View {
         return VStack(spacing: 12) {
             TabView(selection: $heroIndex) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, f in
-                    HeroCard(feature: f,
+                    HeroCard(feature: f, landscape: !store.heroPoster,
                              saved: store.inLibrary(f.kind, f.itemId),
                              onOpen: { openFeature = f; showFeature = true },
                              onPlay: {
@@ -174,7 +184,7 @@ struct HomeView: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: 540)
+            .frame(height: store.heroPoster ? 540 : 400)
             HStack(spacing: 6) {
                 ForEach(list.indices, id: \.self) { i in
                     Capsule().fill(i == heroIndex ? Color.primary : Color.primary.opacity(0.25))
@@ -809,11 +819,81 @@ enum Feature: Identifiable, Hashable {
 /// Big poster card at the top of Home: rank, title, Play and My Library.
 struct HeroCard: View {
     let feature: Feature
+    var landscape = true
+    @State private var backdrop: String?
     let saved: Bool
     let onOpen: () -> Void
     let onPlay: () -> Void
     let onSave: () -> Void
     var body: some View {
+        Group {
+            if landscape { landscapeBody } else { posterBody }
+        }
+        .task(id: feature.id) {
+            guard landscape, backdrop == nil else { return }
+            // Wide art from TMDB when a key is set; otherwise the poster is shown over its own blur.
+            let tv = feature.kind == "series"
+            let ex = await TMDB.extras(tv: tv, tmdbId: nil, title: feature.title, year: nil)
+            backdrop = ex?.backdrop
+        }
+    }
+
+    /// Wide card: 16:9 art, title and buttons over a dark fade at the bottom.
+    private var landscapeBody: some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return VStack(spacing: 0) {
+            Color.clear
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay {
+                    if let b = backdrop { Img(url: b) } else {
+                        ZStack {
+                            Img(url: feature.poster).blur(radius: 30).opacity(0.8)
+                            HStack { Img(url: feature.poster).aspectRatio(2 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 10)).padding(14); Spacer() }
+                        }
+                    }
+                }
+                .overlay(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom))
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            VStack(spacing: -2) { Text("TOP").font(.system(size: 6, weight: .black)); Text("10").font(.system(size: 11, weight: .black)) }
+                                .foregroundStyle(.white).frame(width: 22, height: 22)
+                                .background(Color(red: 0.9, green: 0.04, blue: 0.08), in: RoundedRectangle(cornerRadius: 4))
+                            Text("#\(feature.rank) in \(feature.kind == "movie" ? "Movies" : "Series") today").font(.caption.weight(.bold)).foregroundStyle(.white)
+                        }
+                        Text(feature.title).font(.system(size: 22, weight: .heavy)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
+                        if let d = feature.detail { Text(d).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.75)) }
+                    }
+                    .padding(14)
+                }
+                .clipped()
+            HStack(spacing: 10) {
+                Button(action: onPlay) {
+                    Label(feature.kind == "movie" ? "Play" : "Episodes", systemImage: feature.kind == "movie" ? "play.fill" : "list.bullet")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                Button(action: onSave) {
+                    Label("My Library", systemImage: saved ? "checkmark" : "plus")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(12)
+        }
+        .glassCard(26)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.4), radius: 18, y: 10)
+        .contentShape(shape)
+        .onTapGesture(perform: onOpen)
+        .padding(.vertical, 14)
+    }
+
+    @ViewBuilder private var posterBody: some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         Color.clear
             .overlay { Img(url: feature.poster) }
@@ -926,6 +1006,12 @@ struct CustomizeHomeView: View {
             } footer: {
                 Text("Drag the handles to move sections. Movies and series sections also need \"Movies & series on Home\" turned on in Settings.")
             }
+            Section {
+                Picker("Featured style", selection: $store.heroPoster) {
+                    Text("Landscape").tag(false)
+                    Text("Poster").tag(true)
+                }
+            } footer: { Text("Landscape uses wide artwork (best with a TMDB key); Poster shows tall posters.") }
             Section {
                 Button("Reset to default") { order = HomeSection.allCases; hidden = [] }
             }

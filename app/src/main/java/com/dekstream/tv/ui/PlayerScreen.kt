@@ -249,9 +249,9 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
                 }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying || player.playWhenReady }
-            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { quality = qualityOf(player) }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { quality = qualityOf(player, current.title + " " + (current.channel?.name ?: "")) }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                quality = qualityOf(player)
+                quality = qualityOf(player, current.title + " " + (current.channel?.name ?: ""))
                 // Put back the audio track picked last time on this channel (once per load).
                 val ch = current.channel ?: return
                 if (audioApplied == current.url) return
@@ -670,9 +670,11 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
                                 Text(desc, color = Color.White.copy(alpha = 0.82f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2,
                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                             }
-                            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (current.isLive) LiveBadge()
-                                quality.forEachIndexed { i, q -> QualityBadge(q, primary = i == 0) }
+                                quality.forEach { q -> QualityBadge(q) }
                                 if (isCatchup) QualityBadge("CATCH-UP", primary = false)
                             }
                         }
@@ -934,43 +936,79 @@ private fun ChannelPanel(channels: List<Channel>, currentId: Int?, title: String
 @Suppress("unused") private val h = Modifier.heightIn(0.dp)
 
 
-/** Resolution + extras from the playing video track. */
+/**
+ * What the stream really is: resolution, HDR (Dolby Vision / HDR10 / HLG), audio (Dolby Atmos, Dolby Digital+, DTS, 5.1...),
+ * codec and frame rate, read from the playing tracks. Names like "4K HDR Atmos" fill in what the decoder can't report.
+ */
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
-private fun qualityOf(p: androidx.media3.exoplayer.ExoPlayer): List<String> {
-    val f = p.videoFormat ?: return emptyList()
-    val w = maxOf(f.width, f.height); val h = minOf(f.width, f.height)
-    if (h <= 0) return emptyList()
-    val res = when {
-        h >= 2000 || w >= 3800 -> "4K"
-        h >= 1400 -> "1440p"
-        h >= 1000 || w >= 1900 -> "1080p"
-        h >= 700 || w >= 1260 -> "720p"
-        h >= 540 -> "576p"
-        else -> "SD"
+private fun qualityOf(p: androidx.media3.exoplayer.ExoPlayer, name: String = ""): List<String> {
+    val out = LinkedHashSet<String>()
+    val f = p.videoFormat
+    val n = name.lowercase()
+    if (f != null && minOf(f.width, f.height) > 0) {
+        val w = maxOf(f.width, f.height); val h = minOf(f.width, f.height)
+        out += when {
+            h >= 2000 || w >= 3800 -> "4K"
+            h >= 1400 -> "1440p"
+            h >= 1000 || w >= 1900 -> "1080p"
+            h >= 700 || w >= 1260 -> "720p"
+            h >= 540 -> "576p"
+            else -> "SD"
+        }
+    } else if (Regex("""\b(4k|uhd|2160p?)\b""").containsMatchIn(n)) out += "4K"
+    val mime = f?.sampleMimeType ?: ""
+    val tr = f?.colorInfo?.colorTransfer
+    when {
+        mime.contains("dolby") || Regex("""\b(dv|dovi|dolby ?vision)\b""").containsMatchIn(n) -> out += "DOLBY VISION"
+        Regex("""hdr10(\+|plus)""").containsMatchIn(n) -> out += "HDR10+"
+        tr == androidx.media3.common.C.COLOR_TRANSFER_HLG -> out += "HLG"
+        tr == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || Regex("""\bhdr(10)?\b""").containsMatchIn(n) -> out += "HDR10"
     }
-    val out = arrayListOf(res)
-    val fps = f.frameRate
-    if (fps >= 47f) out += "${kotlin.math.round(fps).toInt()}fps"
-    val tr = f.colorInfo?.colorTransfer
-    if (tr == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || tr == androidx.media3.common.C.COLOR_TRANSFER_HLG) out += "HDR"
-    val mime = f.sampleMimeType ?: ""
-    if (mime.contains("hevc") || mime.contains("dolby")) out += if (mime.contains("dolby")) "DV" else "HEVC"
-    return out
+    val a = p.audioFormat
+    val am = a?.sampleMimeType ?: ""
+    when {
+        am == androidx.media3.common.MimeTypes.AUDIO_E_AC3_JOC || n.contains("atmos") -> out += "DOLBY ATMOS"
+        am == androidx.media3.common.MimeTypes.AUDIO_TRUEHD -> out += "DOLBY TRUEHD"
+        am == androidx.media3.common.MimeTypes.AUDIO_E_AC3 -> out += "DOLBY DIGITAL+"
+        am == androidx.media3.common.MimeTypes.AUDIO_AC3 -> out += "DOLBY DIGITAL"
+        am == androidx.media3.common.MimeTypes.AUDIO_AC4 -> out += "DOLBY AC-4"
+        am.startsWith("audio/vnd.dts") -> out += if (am.contains("hd")) "DTS-HD" else "DTS"
+    }
+    when (a?.channelCount ?: 0) {
+        in 8..16 -> out += "7.1"
+        6, 7 -> out += "5.1"
+        2 -> out += "STEREO"
+    }
+    when {
+        mime.contains("av01") -> out += "AV1"
+        mime.contains("hevc") || mime.contains("dolby") -> out += "HEVC"
+    }
+    val fps = f?.frameRate ?: -1f
+    if (fps >= 47f) out += "${kotlin.math.round(fps).toInt()} FPS"
+    return out.toList()
 }
 
+/** One media badge, styled by kind: resolution solid, Dolby marks in their two-weight style, HDR gold, the rest outlined. */
 @Composable
-private fun QualityBadge(text: String, primary: Boolean) {
-    val bg = when {
-        !primary -> Color(0x33FFFFFF)
-        text == "4K" -> Color(0xFFFFB300)
-        text == "1080p" || text == "1440p" -> Color(0xFF2D7FF9)
-        text == "720p" -> Color(0xFF34C759)
-        else -> Color(0xFF8E8E93)
+private fun QualityBadge(text: String, primary: Boolean = false) {
+    val shape = RoundedCornerShape(6.dp)
+    val base = Modifier.height(24.dp).clip(shape)
+    when {
+        text == "4K" || text.endsWith("p") || text == "SD" -> Text(text, color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Black,
+            modifier = base.background(if (text == "4K") Color(0xFFFFD60A) else Color.White).padding(horizontal = 8.dp, vertical = 3.dp))
+        text.startsWith("DOLBY ") -> Row(base.background(Color(0xE6000000)).border(1.dp, Color(0x66FFFFFF), shape).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("DOLBY", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            Text(" " + text.removePrefix("DOLBY "), color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
+        }
+        text.startsWith("HDR") || text == "HLG" -> Text(text, color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            modifier = base.border(1.dp, Color(0xAAFFD60A), shape).padding(horizontal = 8.dp, vertical = 4.dp))
+        text == "CATCH-UP" -> Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            modifier = base.background(Color(0x33FFFFFF)).padding(horizontal = 8.dp, vertical = 4.dp))
+        else -> Text(text, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            modifier = base.border(1.dp, Color(0x55FFFFFF), shape).padding(horizontal = 8.dp, vertical = 4.dp))
     }
-    Text(text, color = if (primary && text == "4K") Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(bg).padding(horizontal = 7.dp, vertical = 2.dp))
 }
-
 
 /** Your teams' live games in the corner while you watch (Sports settings → Score ticker). */
 @Composable

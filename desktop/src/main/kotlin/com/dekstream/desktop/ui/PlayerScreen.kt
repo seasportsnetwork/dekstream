@@ -121,6 +121,9 @@ class Vlc {
     var muted by mutableStateOf(false); private set
     var volume by mutableIntStateOf(Store.volume); private set
     var rate by mutableFloatStateOf(1f); private set
+    /** Resolution, HDR, audio format… of what is playing. */
+    var tags by mutableStateOf<List<String>>(emptyList()); private set
+    var name = ""
 
     private var factory: MediaPlayerFactory? = null
     private var mp: EmbeddedMediaPlayer? = null
@@ -185,8 +188,10 @@ class Vlc {
         }
     }
 
-    fun play(url: String, live: Boolean, startMs: Long) {
+    fun play(url: String, live: Boolean, startMs: Long, title: String = "") {
         if (!start()) return
+        name = title
+        tags = mediaLabels(0, "", "", 0, 0.0, title)
         error = null; buffering = true; time = 0; length = 0; audio = emptyList(); subs = emptyList(); frame = null
         val opts = mutableListOf(":network-caching=${if (live) 2500 else 1500}", ":http-user-agent=DekTV Windows", ":http-reconnect")
         if (!live && startMs > 5000) opts += ":start-time=${startMs / 1000}"
@@ -196,6 +201,18 @@ class Vlc {
 
     private fun loadTracks() {
         val p = mp ?: return
+        runCatching {
+            val info = p.media().info()
+            val v = info?.videoTracks()?.firstOrNull()
+            val a = info?.audioTracks()?.firstOrNull()
+            tags = mediaLabels(
+                height = v?.let { minOf(it.width(), it.height()) }?.takeIf { it > 0 } ?: height,
+                videoCodec = (v?.codecName() ?: "") + " " + (v?.codecDescription() ?: ""),
+                audioCodec = (a?.codecName() ?: "") + " " + (a?.codecDescription() ?: ""),
+                channels = a?.channels() ?: 0, fps = v?.let { if (it.frameRateBase() > 0) it.frameRate().toDouble() / it.frameRateBase() else 0.0 } ?: 0.0,
+                name = name,
+            )
+        }
         audio = p.audio().trackDescriptions().filter { it.id() >= 0 }.map { Track(it.id(), it.description()) }
         subs = p.subpictures().trackDescriptions().filter { it.id() >= 0 }.map { Track(it.id(), it.description()) }
         audioSel = p.audio().track(); subSel = p.subpictures().track()
@@ -248,7 +265,7 @@ fun PlayerScreen(start: PlayRequest) {
         switchTo(zapList[(i + step + zapList.size) % zapList.size])
     }
 
-    LaunchedEffect(req.url) { vlc.play(req.url, req.isLive, req.startAt) }
+    LaunchedEffect(req.url) { vlc.play(req.url, req.isLive, req.startAt, req.title + " " + (req.channel?.name ?: "")) }
     DisposableEffect(Unit) { onDispose { vlc.release() } }
     // Hide the controls (and cursor) after a few quiet seconds.
     LaunchedEffect(touch, vlc.playing) { controls = true; delay(3500); if (vlc.playing && scrub == null && !showChannels && System.getenv("DEKTV_SMOKE") == null) controls = false }
@@ -310,8 +327,7 @@ fun PlayerScreen(start: PlayRequest) {
                             if (live) now?.desc?.let { Text(it, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
                             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (live) LiveTag()
-                                val q = vlc.height.let { when { it >= 2000 -> "4K"; it >= 1000 -> "FHD"; it >= 700 -> "HD"; it > 0 -> "SD"; else -> null } }
-                                q?.let { Badge(it) }
+                                vlc.tags.forEach { MediaBadge(it) }
                                 if (vlc.rate != 1f) Badge("${vlc.rate}x")
                             }
                         }
@@ -431,4 +447,50 @@ private fun TrackMenu(icon: ImageVector, items: List<Track>, selected: Int, onPi
 private fun Badge(t: String) {
     Text(t, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0x2EFFFFFF)).padding(horizontal = 7.dp, vertical = 3.dp))
+}
+
+/** Labels for the stream: resolution, HDR, audio format, codec, frame rate (names like "4K HDR Atmos" fill gaps). */
+fun mediaLabels(height: Int, videoCodec: String, audioCodec: String, channels: Int, fps: Double, name: String): List<String> {
+    val out = LinkedHashSet<String>()
+    val n = name.lowercase(); val vc = videoCodec.lowercase(); val ac = audioCodec.lowercase()
+    fun has(p: String) = Regex(p).containsMatchIn(n)
+    when {
+        height >= 2000 -> out += "4K"; height >= 1400 -> out += "1440p"; height >= 1000 -> out += "1080p"; height >= 700 -> out += "720p"
+        height > 0 -> out += "SD"; has("""\b(4k|uhd|2160p?)\b""") -> out += "4K"
+    }
+    when {
+        vc.contains("dvh") || vc.contains("dolby vision") || has("""\b(dv|dovi|dolby ?vision)\b""") -> out += "DOLBY VISION"
+        has("""hdr10(\+|plus)""") -> out += "HDR10+"
+        has("""\bhdr(10)?\b""") -> out += "HDR10"
+    }
+    when {
+        n.contains("atmos") || ac.contains("atmos") -> out += "DOLBY ATMOS"
+        ac.contains("mlp") || ac.contains("truehd") -> out += "DOLBY TRUEHD"
+        ac.contains("eac3") || ac.contains("e-ac-3") -> out += "DOLBY DIGITAL+"
+        ac.contains("a52") || ac.contains("ac3") || ac.contains("ac-3") -> out += "DOLBY DIGITAL"
+        ac.contains("dts") -> out += if (ac.contains("hd") || ac.contains("dtsh")) "DTS-HD" else "DTS"
+    }
+    when { channels >= 8 -> out += "7.1"; channels in 6..7 -> out += "5.1"; channels == 2 -> out += "STEREO" }
+    when { vc.contains("av01") || vc.contains("av1") -> out += "AV1"; vc.contains("hevc") || vc.contains("h265") || vc.contains("dvh") -> out += "HEVC" }
+    if (fps >= 47) out += "${kotlin.math.round(fps).toInt()} FPS"
+    return out.toList()
+}
+
+@Composable
+fun MediaBadge(text: String) {
+    val shape = RoundedCornerShape(6.dp)
+    val base = Modifier.height(24.dp).clip(shape)
+    when {
+        text == "4K" || text.endsWith("p") || text == "SD" -> Text(text, color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Black,
+            modifier = base.background(if (text == "4K") Color(0xFFFFD60A) else Color.White).padding(horizontal = 8.dp, vertical = 3.dp))
+        text.startsWith("DOLBY ") -> Row(base.background(Color(0xD9000000)).border(1.dp, Color(0x66FFFFFF), shape).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("DOLBY", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            Text(" " + text.removePrefix("DOLBY "), color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
+        }
+        text.startsWith("HDR") || text == "HLG" -> Text(text, color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            modifier = base.border(1.dp, Color(0xAAFFD60A), shape).padding(horizontal = 8.dp, vertical = 4.dp))
+        else -> Text(text, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            modifier = base.border(1.dp, Color(0x55FFFFFF), shape).padding(horizontal = 8.dp, vertical = 4.dp))
+    }
 }

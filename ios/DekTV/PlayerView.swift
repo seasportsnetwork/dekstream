@@ -40,6 +40,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var audioSel: Int?
     @Published var subtitleSel: Int?
     @Published var pipPossible = false
+    /// Resolution, HDR, audio format… of what is actually playing.
+    @Published var tags: [String] = []
 
     weak var surface: PlayerSurface?
     private var pip: AVPictureInPictureController?
@@ -77,6 +79,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         error = nil
         buffering = true
         position = 0; duration = 0; videoHeight = 0; fps = 0
+        tags = MediaTags.labels(.init(), name: r.title + " " + (r.channel?.name ?? ""))
         audioTracks = []; subtitleTracks = []; audioSel = nil; subtitleSel = nil
         triedVLC = false
         guard let url = URL(string: r.url) else { error = "This stream has no valid link."; return }
@@ -210,7 +213,10 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let d = item.duration.seconds
         duration = d.isFinite ? d : 0
         let h = Int(item.presentationSize.height)
-        if h > 0 { videoHeight = h }
+        if h > 0, h != videoHeight {
+            videoHeight = h
+            Task { tags = MediaTags.labels(await MediaTags.read(item), name: request.title + " " + (request.channel?.name ?? "")) }
+        }
         if fps == 0, let t = item.tracks.first(where: { $0.assetTrack?.mediaType == .video })?.assetTrack {
             fps = Double(t.nominalFrameRate)
         }
@@ -221,6 +227,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func loadAVTracks(_ item: AVPlayerItem) async {
         let asset = item.asset
+        let info = await MediaTags.read(item)
+        tags = MediaTags.labels(info, name: request.title + " " + (request.channel?.name ?? ""))
         if let g = try? await asset.loadMediaSelectionGroup(for: .audible) {
             audioTracks = g.options.enumerated().map { TrackOption(id: $0.offset, name: $0.element.displayName) }
             if let sel = item.currentMediaSelection.selectedMediaOption(in: g) { audioSel = g.options.firstIndex(of: sel) }
@@ -232,6 +240,24 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     private func loadVLCTracks() {
+        var info = MediaTags.Info()
+        for t in (vlc.media?.tracksInformation ?? []).compactMap({ $0 as? [String: Any] }) {
+            let type = t[VLCMediaTracksInformationType] as? String
+            let codec = (t[VLCMediaTracksInformationCodec] as? NSNumber).map { n -> String in
+                // VLC stores fourcc little-endian.
+                let v = n.uint32Value
+                return String(bytes: [UInt8(v & 0xff), UInt8((v >> 8) & 0xff), UInt8((v >> 16) & 0xff), UInt8((v >> 24) & 0xff)], encoding: .ascii) ?? ""
+            } ?? ""
+            if type == VLCMediaTracksInformationTypeVideo {
+                info.videoCodec = codec
+                info.height = (t[VLCMediaTracksInformationVideoHeight] as? NSNumber)?.intValue ?? 0
+            } else if type == VLCMediaTracksInformationTypeAudio, info.audioCodec.isEmpty {
+                info.audioCodec = codec
+                info.channels = (t[VLCMediaTracksInformationAudioChannelsNumber] as? NSNumber)?.intValue ?? 0
+            }
+        }
+        if info.height == 0 { info.height = videoHeight }
+        tags = MediaTags.labels(info, name: request.title + " " + (request.channel?.name ?? ""))
         let an = vlc.audioTrackNames.compactMap { $0 as? String }, ai = vlc.audioTrackIndexes.compactMap { ($0 as? NSNumber)?.intValue }
         audioTracks = zip(ai, an).filter { $0.0 >= 0 }.map { TrackOption(id: $0.0, name: $0.1) }
         audioSel = Int(vlc.currentAudioTrackIndex)
@@ -500,13 +526,12 @@ struct PlayerScreen: View {
     }
 
     private var badges: some View {
-        HStack(spacing: 6) {
-            if live { badge("LIVE", tint: DS.live) }
-            if let q = quality { badge(q) }
-            if model.fps > 1 { badge("\(Int(model.fps.rounded())) FPS") }
-            if !live, let ext = URL(string: model.request.url)?.pathExtension.uppercased(), !ext.isEmpty { badge(ext) }
-            if model.usingVLC { badge("VLC") }
-            if model.rate != 1 { badge(speedText(Double(model.rate)).uppercased()) }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if live { badge("LIVE", tint: DS.live) }
+                ForEach(model.tags, id: \.self) { MediaBadge(text: $0) }
+                if model.rate != 1 { badge(speedText(Double(model.rate)).uppercased()) }
+            }
         }
     }
 
