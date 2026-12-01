@@ -726,13 +726,13 @@ struct LiveWideCard: View {
                     .padding(.horizontal, 6).padding(.vertical, 3).background(DS.live, in: RoundedRectangle(cornerRadius: 4)) }
                     .frame(maxHeight: .infinity, alignment: .top).padding(10)
             }
-            .frame(width: 290, height: 163)
+            .frame(width: 250, height: 141)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(cleanTitle(channel.name)).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(now.map { "\($0.title) · until \($0.end.timeText)" } ?? "Live TV").font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
             }
-            .frame(width: 290, alignment: .leading).padding(.leading, 4)
+            .frame(width: 250, alignment: .leading).padding(.leading, 4)
         }
         .task(id: channel.streamId) { await catalog.ensureShort(channel) }
     }
@@ -743,7 +743,7 @@ struct ResumeWideCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottom) {
-                Img(url: point.poster).frame(width: 290, height: 163).clipped()
+                Img(url: point.poster).frame(width: 250, height: 141).clipped()
                 LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
@@ -753,13 +753,13 @@ struct ResumeWideCard: View {
                 }
                 .frame(height: 5).padding(.horizontal, 14).padding(.bottom, 12)
             }
-            .frame(width: 290, height: 163)
+            .frame(width: 250, height: 141)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(cleanTitle(point.title)).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(point.subtitle ?? remaining).font(.footnote).foregroundStyle(DS.dim).lineLimit(1)
             }
-            .frame(width: 290, alignment: .leading).padding(.leading, 4)
+            .frame(width: 250, alignment: .leading).padding(.leading, 4)
         }
     }
     private var remaining: String {
