@@ -162,7 +162,7 @@ fun SportsScreen(state: AppState) {
     }
     // Find channels for live / soon games now (favourites first), so opening one is instant.
     LaunchedEffect(boards, mine) {
-        val gs = mine.valueOrNull().orEmpty() + boards.valueOrNull().orEmpty().flatMap { it.second }
+        val gs = mine.valueOrNull().orEmpty().map { it.second } + boards.valueOrNull().orEmpty().flatMap { it.second }
         MatchPrefetch.warm(gs.sortedBy { if (it.hasFavorite(favs)) 0 else 1 })
     }
     val f1 by rememberLoad(leagueKeys.contains("f1"), refresh) { if (leagueKeys.contains("f1")) app.sports.f1Weekends() else emptyList() }
