@@ -394,6 +394,32 @@ object Stremio {
         TitleExtras(cast, directors.filter { it.isNotBlank() }.take(3), writers, reviews, trailers)
     }.getOrNull()
 
+    /** Art for the Home hero: a text-free wide backdrop, the title logo, first genre, year and overview. */
+    data class HeroArt(val backdrop: String?, val logo: String?, val genre: String?, val year: String?, val overview: String?)
+
+    suspend fun heroArt(c: Context, tv: Boolean, title: String): HeroArt? = runCatching {
+        val key = tmdbKey(c).ifBlank { return null }
+        val kind = if (tv) "tv" else "movie"
+        val day = 24 * 3600_000L
+        val id = getJson("https://api.themoviedb.org/3/search/$kind?query=${enc(title)}&api_key=${enc(key)}", day)
+            .optJSONArray("results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 } ?: return null
+        val o = getJson("https://api.themoviedb.org/3/$kind/$id?append_to_response=images&include_image_language=en,null&api_key=${enc(key)}", day)
+        val imgs = o.optJSONObject("images")
+        fun list(name: String) = imgs?.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+        fun lang(j: JSONObject) = if (j.isNull("iso_639_1")) null else j.optString("iso_639_1")
+        val backdrop = list("backdrops").filter { lang(it) == null }.maxByOrNull { it.optDouble("vote_average", 0.0) }
+            ?: list("backdrops").firstOrNull()
+        val logos = list("logos")
+        val logo = logos.firstOrNull { lang(it) == "en" && it.optString("file_path").endsWith(".png") } ?: logos.firstOrNull { lang(it) == "en" }
+        HeroArt(
+            backdrop?.optString("file_path")?.ifBlank { null }?.let { "https://image.tmdb.org/t/p/w1280$it" },
+            logo?.optString("file_path")?.ifBlank { null }?.let { "https://image.tmdb.org/t/p/w500$it" },
+            o.optJSONArray("genres")?.optJSONObject(0)?.optString("name")?.ifBlank { null },
+            o.optString(if (tv) "first_air_date" else "release_date").take(4).ifBlank { null },
+            o.optString("overview").ifBlank { null },
+        )
+    }.getOrNull()
+
     /** TMDB's most popular titles in a genre (kind "movie" or "tv"), as (title, year), about 100 of them. */
     suspend fun genreTitles(c: Context, kind: String, genreId: Int): List<Pair<String, String?>> = coroutineScope {
         val key = tmdbKey(c).ifBlank { return@coroutineScope emptyList() }

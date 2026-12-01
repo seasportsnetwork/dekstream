@@ -165,8 +165,8 @@ sealed class Featured {
 }
 
 /**
- * Wide featured header: text and buttons on the left, the poster on the right. Left/right on the
- * buttons (or the arrow buttons) move between picks; it never changes on its own.
+ * Wide featured header, like the iPhone's: text-free movie art across the whole card, the title logo,
+ * a genre line and the buttons on the left. Left/right on the buttons (or the arrows) move between picks.
  */
 @Composable
 fun FeaturedHeader(
@@ -174,45 +174,84 @@ fun FeaturedHeader(
     onPlay: (Featured) -> Unit, onOpen: (Featured) -> Unit, onSave: (Featured) -> Unit, modifier: Modifier = Modifier,
 ) {
     val f = items.getOrNull(index) ?: return
-    androidx.compose.runtime.LaunchedEffect(f.poster) { f.poster?.let { Ambient.image = it } }
+    val ctx = LocalContext.current
+    val art by androidx.compose.runtime.produceState<com.dekstream.tv.data.Stremio.HeroArt?>(null, f.title) {
+        value = null
+        value = com.dekstream.tv.data.Stremio.heroArt(ctx, f is Featured.Show, f.title)
+    }
+    val backdrop = art?.backdrop
+    androidx.compose.runtime.LaunchedEffect(f.poster, backdrop) { (backdrop ?: f.poster)?.let { Ambient.image = it } }
     val shape = RoundedCornerShape(28.dp)
     fun step(d: Int) = onIndex((index + d + items.size) % items.size)
-    Row(
-        modifier.fillMaxWidth().height(340.dp).clip(shape).background(if (Ambient.on) Glass.Panel.copy(alpha = 0.45f) else DS.Surface)
-            .androidxBorder(shape),
-    ) {
-        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 32.dp, vertical = 28.dp)) {
+    val shadow = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 12f))
+    Box(modifier.fillMaxWidth().height(400.dp).clip(shape).background(Color(0xFF0B0B0F)).androidxBorder(shape)) {
+        // Art: the wide backdrop when TMDB has one; otherwise the poster, blurred across the card and sharp on the right.
+        if (backdrop != null) {
+            AsyncImage(ImageRequest.Builder(ctx).data(backdrop).crossfade(300).build(), null,
+                contentScale = ContentScale.Crop, alignment = Alignment.TopEnd, modifier = Modifier.fillMaxSize())
+        } else if (f.poster != null) {
+            AsyncImage(ImageRequest.Builder(ctx).data(f.poster).transformations(SoftBlur()).build(), null,
+                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.7f })
+            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(2f / 3f)) {
+                AsyncImage(f.poster, f.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xCC0B0B0F), Color.Transparent), endX = 220f)))
+            }
+        }
+        // Darken the left and bottom so the text reads on any art.
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xE6000000), 0.45f to Color(0x99000000), 0.75f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x99000000))))
+
+        Column(Modifier.fillMaxHeight().fillMaxWidth(0.58f).padding(horizontal = 36.dp, vertical = 30.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.size(30.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFE50914)),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
                     Text("TOP", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Black, lineHeight = 8.sp)
                     Text("10", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black, lineHeight = 14.sp)
                 }
-                Text("   #${f.rank} in ${f.kindLabel} today", color = DS.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("   #${f.rank} in ${f.kindLabel} today", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = shadow)
             }
-            Text(f.title, color = DS.Text, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp))
-            f.detail?.let { Text(it, color = DS.TextDim, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp)) }
-            f.plot?.let { Text(it, color = DS.Text.copy(alpha = 0.8f), fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+            val logo = art?.logo
+            if (logo != null) {
+                AsyncImage(ImageRequest.Builder(ctx).data(logo).crossfade(250).build(), f.title, contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomStart, modifier = Modifier.fillMaxWidth(0.8f).height(110.dp))
+            } else {
+                Text(f.title, color = Color.White, fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, style = shadow)
+            }
+            val meta = listOfNotNull(
+                if (f is Featured.Movie) "Movie" else "Series",
+                art?.genre,
+                art?.year,
+                f.detail?.split("  ·  ")?.firstOrNull { it.startsWith("★") },
+            ).joinToString("  •  ")
+            Text(meta, color = Color.White.copy(alpha = 0.92f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = shadow,
+                modifier = Modifier.padding(top = 12.dp))
+            (art?.overview ?: f.plot)?.let {
+                Text(it, color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = shadow, modifier = Modifier.padding(top = 8.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 20.dp)) {
                 HeroButton(if (f is Featured.Movie) "Play" else "Episodes",
                     if (f is Featured.Movie) Icons.Default.PlayArrow else Icons.AutoMirrored.Filled.List, primary = true,
                     onLeft = if (index > 0) ({ step(-1) }) else null) { if (f is Featured.Movie) onPlay(f) else onOpen(f) }
                 HeroButton("My Library", if (saved) Icons.Default.Check else Icons.Default.Add) { onSave(f) }
                 HeroButton("Details", Icons.Default.Info) { onOpen(f) }
                 if (items.size > 1) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     HeroButton(null, Icons.AutoMirrored.Filled.KeyboardArrowLeft) { step(-1) }
-                    Text("${index + 1} / ${items.size}", color = DS.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     HeroButton(null, Icons.AutoMirrored.Filled.KeyboardArrowRight, onRight = { step(1) }) { step(1) }
                 }
             }
         }
-        Box(Modifier.fillMaxHeight().aspectRatio(2f / 3f)) {
-            AsyncImage(f.poster, f.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0x66000000), Color.Transparent), endX = 140f)))
+        // Page dots, bottom right.
+        if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 26.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            items.indices.forEach { i ->
+                Box(Modifier.height(7.dp).width(if (i == index) 26.dp else 7.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (i == index) 1f else 0.55f)))
+            }
         }
     }
 }
