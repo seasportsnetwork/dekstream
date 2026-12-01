@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -96,31 +97,14 @@ fun GameDetailScreen(initial: Game, state: AppState) {
     var finishing by remember { mutableStateOf(cachedMatches == null) }
     val matches by produceState<Load<List<ChannelMatch>>>(cachedMatches?.let { Load.Ok(it) } ?: Load.Loading, initial.id) {
         if (cachedMatches != null) return@produceState   // found recently: show it instantly, no new search
-        val all = runCatching { repo.allChannels() }.getOrElse { value = Load.Err(it.message ?: "Couldn't load channels"); finishing = false; return@produceState }
-        var current = SportsRepo.matchChannelsAsync(initial, all, app.epg.takeIf { it.isLoaded })
+        MatchPrefetch.pending(cacheKey)?.let { job ->   // already being found in the background
+            val got = runCatching { job.await() }.getOrNull()
+            if (!got.isNullOrEmpty()) { value = Load.Ok(got); finishing = false; return@produceState }
+        }
+        val r = runCatching { MatchPrefetch.resolve(repo, initial) { value = Load.Ok(it) } }
+        r.exceptionOrNull()?.let { value = Load.Err(it.message ?: "Couldn't load channels"); finishing = false; return@produceState }
+        val current = r.getOrDefault(emptyList())
         value = Load.Ok(current)
-        val idx = runCatching { repo.guideIndex() }.getOrNull()
-        if (idx != null) {
-            current = SportsRepo.matchChannelsAsync(initial, all, idx)
-            value = Load.Ok(current)
-        }
-        if (idx == null || current.none { it.confirmed }) {
-            val at = if (initial.isLive) System.currentTimeMillis() else initial.startMs + 15 * 60_000
-            val quick = kotlinx.coroutines.coroutineScope {
-                current.filter { !it.confirmed }.take(24).map { m ->
-                    async {
-                        val progs = runCatching { repo.fullEpg(m.channel) }.getOrDefault(emptyList())
-                        val p = progs.firstOrNull { at >= it.startMs && at < it.endMs }
-                        if (p != null && SportsRepo.programmeShows(initial, p.title, p.description))
-                            m.copy(programme = com.dekstream.tv.data.EpgIndex.Entry(p.title, p.description, p.startMs, p.endMs), confirmed = true, score = m.score + 150)
-                        else m
-                    }
-                }.awaitAll()
-            }
-            val byId = quick.associateBy { it.channel.streamId }
-            current = current.map { byId[it.channel.streamId] ?: it }.sortedByDescending { it.score }
-            value = Load.Ok(current)
-        }
         if (current.isNotEmpty()) MatchCache.put(cacheKey, current)
         finishing = false
     }
@@ -460,6 +444,70 @@ private fun CatchMeUpCard(g: Game, plays: List<com.dekstream.tv.data.ScoringPlay
 
 
 /** Channels found for a game stay remembered for a while, so going back and in again is instant. */
+/**
+ * Finds channels for games before they're opened (like the iPhone app), so the game page has them
+ * ready. Same steps as the game page: names + guide, then the provider check when there's no guide.
+ */
+object MatchPrefetch {
+    private val running = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    suspend fun resolve(repo: com.dekstream.tv.data.Repo, game: com.dekstream.tv.data.Game, update: (List<ChannelMatch>) -> Unit = {}): List<ChannelMatch> {
+        val app = DekStreamApp.instance
+        val all = repo.allChannels()
+        var current = SportsRepo.matchChannelsAsync(game, all, app.epg.takeIf { it.isLoaded })
+        update(current)
+        val idx = runCatching { repo.guideIndex() }.getOrNull()
+        if (idx != null) {
+            current = SportsRepo.matchChannelsAsync(game, all, idx)
+            update(current)
+        }
+        if (idx == null || current.none { it.confirmed }) {
+            val at = if (game.isLive) System.currentTimeMillis() else game.startMs + 15 * 60_000
+            val quick = kotlinx.coroutines.coroutineScope {
+                current.filter { !it.confirmed }.take(24).map { m ->
+                    async {
+                        val progs = runCatching { repo.fullEpg(m.channel) }.getOrDefault(emptyList())
+                        val p = progs.firstOrNull { at >= it.startMs && at < it.endMs }
+                        if (p != null && SportsRepo.programmeShows(game, p.title, p.description))
+                            m.copy(programme = com.dekstream.tv.data.EpgIndex.Entry(p.title, p.description, p.startMs, p.endMs), confirmed = true, score = m.score + 150)
+                        else m
+                    }
+                }.awaitAll()
+            }
+            val byId = quick.associateBy { it.channel.streamId }
+            current = current.map { byId[it.channel.streamId] ?: it }.sortedByDescending { it.score }
+        }
+        if (current.isNotEmpty()) MatchCache.put("${repo.source.id}:${game.id}", current)
+        return current
+    }
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<List<ChannelMatch>>>()
+    private var warmJob: kotlinx.coroutines.Job? = null
+
+    /** A search already running in the background for this game, if any. */
+    fun pending(key: String) = jobs[key]?.takeIf { it.isActive }
+
+    /** Warm the cache for live games and ones starting in the next few hours, in the order given. */
+    fun warm(games: List<com.dekstream.tv.data.Game>) {
+        val repo = DekStreamApp.instance.repo ?: return
+        val now = System.currentTimeMillis()
+        val pick = games.filter { it.isLive || (it.state == "pre" && it.startMs - now in 0..4 * 3600_000L) }
+            .distinctBy { it.id }.take(30)
+        if (pick.isEmpty()) return
+        warmJob?.cancel()
+        warmJob = scope.launch {
+            for (g in pick) {
+                val key = "${repo.source.id}:${g.id}"
+                if (MatchCache.get(key) != null) continue
+                val job = jobs[key]?.takeIf { it.isActive } ?: scope.async { runCatching { resolve(repo, g) }.getOrDefault(emptyList()) }
+                    .also { d -> jobs[key] = d; d.invokeOnCompletion { jobs.remove(key, d) } }
+                runCatching { job.await() }
+            }
+        }
+    }
+}
+
 object MatchCache {
     private const val KEEP_MS = 15 * 60_000L
     private val map = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<ChannelMatch>>>()

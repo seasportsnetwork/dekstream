@@ -212,6 +212,8 @@ fun HomeScreen(state: AppState) {
     menuCont?.let { p -> ContinueMenu(p, onResume = { state.play(resumeRequest(p)) },
         onStartOver = { state.play(resumeRequest(p).copy(startPositionMs = 0)) }) { menuCont = null } }
     val gameList = games.valueOrNull().orEmpty()
+    // Find channels for live / soon games now, so opening one is instant.
+    LaunchedEffect(games) { games.valueOrNull()?.let { gs -> MatchPrefetch.warm(gs.sortedBy { if (it.hasFavorite(favTeams)) 0 else 1 }) } }
     val idx = guide
 
     fun nowOf(c: Channel): Program? = idx?.nowOn(c, tick)?.toProgram()
