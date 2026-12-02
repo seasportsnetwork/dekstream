@@ -397,7 +397,33 @@ object Stremio {
     /** Art for the Home hero: a text-free wide backdrop, the title logo, first genre, year and overview. */
     data class HeroArt(val backdrop: String?, val logo: String?, val genre: String?, val year: String?, val overview: String?)
 
-    suspend fun heroArt(c: Context, tv: Boolean, title: String): HeroArt? = runCatching {
+    private val heroMem = java.util.concurrent.ConcurrentHashMap<String, HeroArt>()
+
+    /** Hero art from memory, then the on-device copy (kept a week), then TMDB. */
+    suspend fun heroArt(c: Context, tv: Boolean, title: String): HeroArt? {
+        val k = (if (tv) "tv:" else "movie:") + title.lowercase()
+        heroMem[k]?.let { return it }
+        val prefs = c.getSharedPreferences("hero_art", Context.MODE_PRIVATE)
+        prefs.getString(k, null)?.let { raw ->
+            runCatching {
+                val j = JSONObject(raw)
+                if (System.currentTimeMillis() - j.optLong("at") < 7 * 24 * 3600_000L) {
+                    fun str(n: String) = if (j.isNull(n)) null else j.optString(n).ifBlank { null }
+                    return HeroArt(str("b"), str("l"), str("g"), str("y"), str("o")).also { heroMem[k] = it }
+                }
+            }
+        }
+        val art = fetchHeroArt(c, tv, title) ?: return null
+        heroMem[k] = art
+        prefs.edit().putString(k, JSONObject().put("at", System.currentTimeMillis()).put("b", art.backdrop).put("l", art.logo)
+            .put("g", art.genre).put("y", art.year).put("o", art.overview).toString()).apply()
+        return art
+    }
+
+    /** Peek without any network (for showing art instantly on first draw). */
+    fun heroArtNow(tv: Boolean, title: String): HeroArt? = heroMem[(if (tv) "tv:" else "movie:") + title.lowercase()]
+
+    private suspend fun fetchHeroArt(c: Context, tv: Boolean, title: String): HeroArt? = runCatching {
         val key = tmdbKey(c).ifBlank { return null }
         val kind = if (tv) "tv" else "movie"
         val day = 24 * 3600_000L

@@ -204,6 +204,9 @@ fun HomeScreen(state: AppState) {
         val mm = if (showMovies) topMovies.valueOrNull()?.items.orEmpty().take(4).mapIndexed { i, x -> Featured.Movie(x, i + 1) } else emptyList()
         (0 until maxOf(sm.size, mm.size)).flatMap { k -> listOfNotNull(sm.getOrNull(k), mm.getOrNull(k)) }
     }
+    // Fetch the hero art for all picks up front so it's there when each one shows.
+    val heroCtx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(featured) { if (featured.isNotEmpty()) runCatching { prefetchHeroArt(heroCtx, featured) } }
     val librarySort by app.prefs.librarySort.collectAsState()
     // Long-press menus for posters and Continue watching cards.
     var menuTitle by remember { mutableStateOf<com.dekstream.tv.data.SavedTitle?>(null) }

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.launch
 import com.dekstream.tv.data.Channel
 import com.dekstream.tv.data.Program
 
@@ -164,6 +165,17 @@ sealed class Featured {
     val plot: String? get() = if (this is Show) s.plot?.takeIf { it.isNotBlank() } else null
 }
 
+/** Look up and download the hero art for every pick at once, so flipping through is instant. */
+suspend fun prefetchHeroArt(ctx: android.content.Context, items: List<Featured>) = kotlinx.coroutines.coroutineScope {
+    val loader = coil.Coil.imageLoader(ctx)
+    items.map { f ->
+        launch {
+            val a = com.dekstream.tv.data.Stremio.heroArt(ctx, f is Featured.Show, f.title) ?: return@launch
+            listOfNotNull(a.backdrop, a.logo).forEach { loader.enqueue(ImageRequest.Builder(ctx).data(it).build()) }
+        }
+    }
+}
+
 /**
  * Wide featured header, like the iPhone's: text-free movie art across the whole card, the title logo,
  * a genre line and the buttons on the left. Left/right on the buttons (or the arrows) move between picks.
@@ -175,9 +187,9 @@ fun FeaturedHeader(
 ) {
     val f = items.getOrNull(index) ?: return
     val ctx = LocalContext.current
-    val art by androidx.compose.runtime.produceState<com.dekstream.tv.data.Stremio.HeroArt?>(null, f.title) {
-        value = null
-        value = com.dekstream.tv.data.Stremio.heroArt(ctx, f is Featured.Show, f.title)
+    val art by androidx.compose.runtime.produceState(com.dekstream.tv.data.Stremio.heroArtNow(f is Featured.Show, f.title), f.title) {
+        value = com.dekstream.tv.data.Stremio.heroArtNow(f is Featured.Show, f.title)
+            ?: com.dekstream.tv.data.Stremio.heroArt(ctx, f is Featured.Show, f.title)
     }
     val backdrop = art?.backdrop
     androidx.compose.runtime.LaunchedEffect(f.poster, backdrop) { (backdrop ?: f.poster)?.let { Ambient.image = it } }
