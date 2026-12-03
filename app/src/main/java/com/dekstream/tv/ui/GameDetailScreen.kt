@@ -96,7 +96,11 @@ fun GameDetailScreen(initial: Game, state: AppState) {
     val cachedMatches = MatchCache.get(cacheKey)
     var finishing by remember { mutableStateOf(cachedMatches == null) }
     val matches by produceState<Load<List<ChannelMatch>>>(cachedMatches?.let { Load.Ok(it) } ?: Load.Loading, initial.id) {
-        if (cachedMatches != null) return@produceState   // found recently: show it instantly, no new search
+        if (cachedMatches != null) {   // found earlier: show it instantly; re-check quietly if it's getting old
+            if (!MatchCache.isFresh(cacheKey)) runCatching { MatchPrefetch.resolve(repo, initial) }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { value = Load.Ok(it) }
+            return@produceState
+        }
         MatchPrefetch.pending(cacheKey)?.let { job ->   // already being found in the background
             val got = runCatching { job.await() }.getOrNull()
             if (!got.isNullOrEmpty()) { value = Load.Ok(got); finishing = false; return@produceState }
@@ -454,10 +458,11 @@ object MatchPrefetch {
     suspend fun resolve(repo: com.dekstream.tv.data.Repo, game: com.dekstream.tv.data.Game, update: (List<ChannelMatch>) -> Unit = {}): List<ChannelMatch> {
         val app = DekStreamApp.instance
         val all = repo.allChannels()
-        var current = SportsRepo.matchChannelsAsync(game, all, app.epg.takeIf { it.isLoaded })
+        val early = app.epg.takeIf { it.isLoaded }
+        var current = SportsRepo.matchChannelsAsync(game, all, early)
         update(current)
         val idx = runCatching { repo.guideIndex() }.getOrNull()
-        if (idx != null) {
+        if (idx != null && (idx !== early || current.none { it.confirmed })) {
             current = SportsRepo.matchChannelsAsync(game, all, idx)
             update(current)
         }
@@ -497,9 +502,11 @@ object MatchPrefetch {
         if (pick.isEmpty()) return
         warmJob?.cancel()
         warmJob = scope.launch {
+            // Normalise channels + guide once up front; every game after that is a quick scan.
+            runCatching { SportsRepo.prepareAsync(repo.allChannels(), repo.guideIndex()) }
             for (g in pick) {
                 val key = "${repo.source.id}:${g.id}"
-                if (MatchCache.get(key) != null) continue
+                if (MatchCache.isFresh(key)) continue
                 val job = jobs[key]?.takeIf { it.isActive } ?: scope.async { runCatching { resolve(repo, g) }.getOrDefault(emptyList()) }
                     .also { d -> jobs[key] = d; d.invokeOnCompletion { jobs.remove(key, d) } }
                 runCatching { job.await() }
@@ -509,10 +516,12 @@ object MatchPrefetch {
 }
 
 object MatchCache {
-    private const val KEEP_MS = 15 * 60_000L
+    private const val KEEP_MS = 4 * 3600_000L      // shown instantly for this long…
+    const val FRESH_MS = 10 * 60_000L              // …and quietly re-checked once older than this
     private val map = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<ChannelMatch>>>()
     fun get(key: String): List<ChannelMatch>? =
         map[key]?.takeIf { System.currentTimeMillis() - it.first < KEEP_MS }?.second
+    fun isFresh(key: String): Boolean = map[key]?.let { System.currentTimeMillis() - it.first < FRESH_MS } == true
     fun put(key: String, v: List<ChannelMatch>) {
         if (map.size > 100) map.entries.removeIf { System.currentTimeMillis() - it.value.first > KEEP_MS }
         map[key] = System.currentTimeMillis() to v

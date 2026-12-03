@@ -299,6 +299,33 @@ class SportsRepo(private val http: OkHttpClient) {
          * Channels for a game. "Confirmed" = the provider's guide shows the game on that channel
          * around game time. Name-only guesses (team or network in the channel name) come after.
          */
+        /**
+         * Channel names and guide rows, normalised once and reused for every game until the channel
+         * list or guide changes — so matching a game is a quick scan instead of re-reading everything.
+         */
+        private class Prepared(val sig: Long, val epg: EpgIndex?, val epgAt: Long, val names: Array<String>, val progs: Array<List<EpgIndex.Entry>>)
+        @Volatile private var prepared: Prepared? = null
+        private val progText = java.util.concurrent.ConcurrentHashMap<EpgIndex.Entry, String>()
+
+        private fun prepare(channels: List<Channel>, epg: EpgIndex?): Prepared {
+            var sig = channels.size.toLong()
+            for (c in channels) sig = sig * 31 + c.streamId.hashCode()
+            val epgAt = epg?.updatedAt ?: 0L
+            prepared?.let { if (it.sig == sig && it.epg === epg && it.epgAt == epgAt) return it }
+            synchronized(this) {
+                prepared?.let { if (it.sig == sig && it.epg === epg && it.epgAt == epgAt) return it }
+                if (progText.size > 50_000) progText.clear()
+                val p = Prepared(sig, epg, epgAt,
+                    Array(channels.size) { norm(channels[it].name) },
+                    Array(channels.size) { epg?.programmesFor(channels[it]).orEmpty() })
+                prepared = p
+                return p
+            }
+        }
+
+        /** Warm the prepared lists (call once channels and guide are loaded). */
+        fun prepareAsync(channels: List<Channel>, epg: EpgIndex?) { prepare(channels, epg) }
+
         fun matchChannels(game: Game, channels: List<Channel>, epg: EpgIndex?): List<ChannelMatch> {
             val at = when {
                 game.isLive -> System.currentTimeMillis()
@@ -309,19 +336,21 @@ class SportsRepo(private val http: OkHttpClient) {
             val awayW = words(game.away)
             val leagueW = listOf(game.league.short, game.league.name).map { norm(it).trim() }
             val netW = game.broadcasts.flatMap { networkAliases(it) }.map { norm(it).trim() }.distinct()
+            val prep = prepare(channels, epg)
 
             val out = ArrayList<ChannelMatch>()
             val nameW = homeW + awayW
-            for (c in channels) {
-                val n = norm(c.name)
+            for (i in channels.indices) {
+                val c = channels[i]
+                val n = prep.names[i]
                 val nameHit = nameW.any { n.contains(" $it ") }
                 val netHit = !nameHit && netW.any { n.contains(" $it ") }
-                val prog = epg?.nowOn(c, at)
+                val prog = prep.progs[i].firstOrNull { at >= it.startMs && at < it.endMs }
                 if (prog == null && !nameHit && !netHit) continue
                 var score = 0
                 var confirmed = false
                 if (prog != null) {
-                    val text = norm(prog.title + " " + prog.desc)
+                    val text = progText.getOrPut(prog) { norm(prog.title + " " + prog.desc) }
                     val h = homeW.any { text.contains(" $it ") }
                     val a = awayW.any { text.contains(" $it ") }
                     if (h && a) { score = 200; confirmed = true }
