@@ -27,8 +27,8 @@ object GameAlarms {
     private fun sp(c: Context) = c.getSharedPreferences("game_alarms", Context.MODE_PRIVATE)
     fun enabled(c: Context) = sp(c).getBoolean("on", true)
     fun setEnabled(c: Context, on: Boolean) { sp(c).edit().putBoolean("on", on).apply() }
-    fun tickerOn(c: Context) = sp(c).getBoolean("ticker", true)
-    fun setTicker(c: Context, on: Boolean) { sp(c).edit().putBoolean("ticker", on).apply() }
+    fun tickerOn(c: Context) = sp(c).getBoolean("ticker_v2", false)   // off unless turned on in Sports settings
+    fun setTicker(c: Context, on: Boolean) { sp(c).edit().putBoolean("ticker_v2", on).apply() }
 
     fun ensureChannel(c: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
