@@ -1,15 +1,24 @@
 name: Build APK
 
+# Every push to main builds all three apps and publishes ONE release (marked Latest) with
+# the Android APK, the iPhone IPA and the Windows installer.
 on:
   push:
     branches: [main]
-    paths-ignore: ['ios/**', '.github/workflows/ios.yml', 'desktop/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  ios:
+    uses: ./.github/workflows/ios.yml
+    secrets: inherit
+
+  windows:
+    uses: ./.github/workflows/windows.yml
+    secrets: inherit
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -54,12 +63,38 @@ jobs:
           name: DekTV
           path: DekTV.apk
 
+  release:
+    needs: [build, ios, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+
+      - name: Collect files
+        run: |
+          mkdir out
+          cp dl/DekTV/DekTV.apk out/DekTV.apk
+          cp dl/DekTV/DekTV.apk out/DekStream.apk   # keeps the old download link working
+          cp dl/DekTV-ipa/DekTV.ipa out/DekTV.ipa
+          cp dl/DekTV-windows/* out/
+          ls -la out
+
       - name: Release notes
         env:
           MSG: ${{ github.event.head_commit.message }}
         run: |
           printf '%s\n' "$MSG" | grep -viE '^(co-authored-by|claude-session):' | sed '/^[[:space:]]*$/N;/^\n$/D' > notes.md
           [ -s notes.md ] || echo "Bug fixes and improvements." > notes.md
+          cat >> notes.md <<'EOT'
+
+          ---
+          **Downloads**
+          - **Shield / Android:** `DekTV.apk`
+          - **iPhone:** `DekTV.ipa` (unsigned; install with Sideloadly or AltStore)
+          - **Windows:** `DekTV-Setup-3.0.${{ github.run_number }}.exe` (or the `.msi`). If SmartScreen warns, click **More info → Run anyway**.
+          EOT
+          sed -i 's/^          //' notes.md
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -68,6 +103,4 @@ jobs:
           tag_name: v3.0.${{ github.run_number }}
           name: DekTV v3.0.${{ github.run_number }}
           make_latest: true
-          files: |
-            DekTV.apk
-            DekStream.apk
+          files: out/*

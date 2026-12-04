@@ -13,7 +13,7 @@ object Updater {
     var available by mutableStateOf<Update?>(null)
     var downloading by mutableStateOf<Float?>(null)
 
-    /** jpackage passes the installed version (1.0.N) to the app. */
+    /** jpackage passes the installed version (3.0.N) to the app. */
     val currentVersion: String get() = System.getProperty("jpackage.app-version") ?: "dev"
     private val currentBuild: Int get() = currentVersion.substringAfterLast('.').toIntOrNull() ?: Int.MAX_VALUE
 
@@ -22,10 +22,11 @@ object Updater {
         val newest = list.arr().mapNotNull { e ->
             val r = e.obj() ?: return@mapNotNull null
             val tag = r.str("tag_name") ?: return@mapNotNull null
-            if (!tag.startsWith("windows-v") || r.str("draft") == "true") return@mapNotNull null
+            // One release per version holds every app (v3.0.N); older Windows-only releases were windows-v1.0.N.
+            if (!(tag.startsWith("v") || tag.startsWith("windows-v")) || r.str("draft") == "true") return@mapNotNull null
             val build = tag.substringAfterLast('.').toIntOrNull() ?: return@mapNotNull null
             val exe = r.a("assets").firstOrNull { it.str("name")?.endsWith(".exe") == true }?.str("browser_download_url") ?: return@mapNotNull null
-            Update(build, tag.removePrefix("windows-v"), exe)
+            Update(build, tag.removePrefix("windows-v").removePrefix("v"), exe)
         }.maxByOrNull { it.build } ?: return null
         if (newest.build <= currentBuild) return null
         if (!force && Store.skippedUpdate == newest.build) return null

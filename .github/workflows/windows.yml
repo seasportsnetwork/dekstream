@@ -1,11 +1,12 @@
 name: Build Windows app
 
 # Builds DekTV for Windows (desktop/) as an MSI installer and a setup .exe, with VLC's player bundled inside.
-# Published as a pre-release so the Android app's updater (which reads the "latest" release) never picks it up.
+# On dev it's a check build with screenshots; releases come from build.yml, which calls this.
 on:
   push:
-    branches: [main, dev]
+    branches: [dev]
     paths: ['desktop/**', '.github/workflows/windows.yml']
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -50,7 +51,7 @@ jobs:
 
       - name: Version
         id: v
-        run: echo "version=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+        run: echo "version=3.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - name: Package installer
         working-directory: desktop
@@ -105,16 +106,3 @@ jobs:
         with:
           name: DekTV-windows
           path: out/*
-
-      - name: Publish release
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: windows-v${{ steps.v.outputs.version }}
-          name: DekTV for Windows ${{ steps.v.outputs.version }}
-          prerelease: true
-          make_latest: false
-          body: |
-            DekTV for Windows. Download **DekTV-Setup-${{ steps.v.outputs.version }}.exe** and run it (or use the .msi).
-            If Windows SmartScreen warns about an unknown publisher, click **More info → Run anyway** (the app isn't code-signed).
-          files: out/*

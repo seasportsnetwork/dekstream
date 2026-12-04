@@ -19,12 +19,13 @@ final class Updater: ObservableObject {
         guard let (data, _) = try? await URLSession.shared.data(for: req),
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         let newest = list.compactMap { r -> Update? in
-            guard let tag = r["tag_name"] as? String, tag.hasPrefix("ios-v"), r["draft"] as? Bool != true,
+            // One release per version holds every app (v3.0.N); older iPhone-only releases were ios-v1.0.N.
+            guard let tag = r["tag_name"] as? String, tag.hasPrefix("v") || tag.hasPrefix("ios-v"), r["draft"] as? Bool != true,
                   let build = tag.split(separator: ".").last.flatMap({ Int($0) }),
                   let assets = r["assets"] as? [[String: Any]],
                   let ipa = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".ipa") == true }),
                   let s = ipa["browser_download_url"] as? String, let url = URL(string: s) else { return nil }
-            return Update(id: build, version: String(tag.dropFirst(5)), url: url, notes: (r["body"] as? String) ?? "")
+            return Update(id: build, version: tag.hasPrefix("ios-v") ? String(tag.dropFirst(5)) : String(tag.dropFirst(1)), url: url, notes: (r["body"] as? String) ?? "")
         }.max { $0.id < $1.id }
         guard let n = newest, n.id > currentBuild else { return nil }
         if !force && UserDefaults.standard.integer(forKey: skippedKey) == n.id { return nil }
