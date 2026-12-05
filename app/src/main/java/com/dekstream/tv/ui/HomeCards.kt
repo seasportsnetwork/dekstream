@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
 import com.dekstream.tv.data.Channel
 import com.dekstream.tv.data.Program
 
@@ -166,15 +168,15 @@ sealed class Featured {
 }
 
 /** Look up and download the hero art for every pick at once, so flipping through is instant. */
-suspend fun prefetchHeroArt(ctx: android.content.Context, items: List<Featured>) = kotlinx.coroutines.coroutineScope {
+suspend fun prefetchHeroArt(ctx: android.content.Context, items: List<Featured>) = com.dekstream.tv.data.Busy.track("Loading artwork") { kotlinx.coroutines.coroutineScope {
     val loader = coil.Coil.imageLoader(ctx)
     items.map { f ->
         launch {
             val a = com.dekstream.tv.data.Stremio.heroArt(ctx, f is Featured.Show, f.title) ?: return@launch
             listOfNotNull(a.backdrop, a.logo).forEach { loader.enqueue(ImageRequest.Builder(ctx).data(it).build()) }
         }
-    }
-}
+    }.joinAll()
+} }
 
 /**
  * Wide featured header, like the iPhone's: text-free movie art across the whole card, the title logo,
@@ -298,5 +300,42 @@ private fun HeroButton(
         val fg = if (focused || primary) Color.Black else Color.White
         Icon(icon, label, tint = fg, modifier = Modifier.size(22.dp))
         if (label != null) Text("  $label", color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+
+/**
+ * Small status pill: what's loading right now ("Updating guide…"), then a brief "Up to date" and it fades away.
+ */
+@Composable
+fun BusyPill(modifier: Modifier = Modifier) {
+    val tasks by com.dekstream.tv.data.Busy.tasks.collectAsState()
+    var done by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var seen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Ignore blips shorter than ~0.6s so it doesn't flash for cached loads.
+    var shownTasks by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(emptyList<String>()) }
+    androidx.compose.runtime.LaunchedEffect(tasks) {
+        if (tasks.isNotEmpty()) {
+            if (shownTasks.isEmpty()) kotlinx.coroutines.delay(600)
+            shownTasks = tasks; seen = true; done = false
+        } else {
+            shownTasks = emptyList()
+            if (seen) { done = true; kotlinx.coroutines.delay(1800); done = false; seen = false }
+        }
+    }
+    val visible = shownTasks.isNotEmpty() || done
+    androidx.compose.animation.AnimatedVisibility(visible, modifier,
+        enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        Row(Modifier.clip(CircleShape).background(Color(0xB3101014)).border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (shownTasks.isNotEmpty()) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = Color.White.copy(alpha = 0.85f), strokeWidth = 1.5.dp)
+                val extra = if (shownTasks.size > 1) "  +${shownTasks.size - 1}" else ""
+                Text("  ${shownTasks.first()}…$extra", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            } else {
+                Icon(Icons.Default.Check, null, tint = Color(0xFF34C759), modifier = Modifier.size(14.dp))
+                Text("  Up to date", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }

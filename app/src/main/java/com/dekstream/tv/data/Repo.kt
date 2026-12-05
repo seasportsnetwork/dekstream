@@ -41,11 +41,11 @@ class Repo(val provider: Provider, private val prefs: Prefs, private val epg: Ep
         io { load() }?.let { saved ->
             setMem(saved)
             if (refreshing.add(name)) bg.launch {
-                runCatching { fetch() }.getOrNull()?.let { fresh -> setMem(fresh); save(fresh) }
+                runCatching { Busy.track(Busy.labelFor(name)) { fetch() } }.getOrNull()?.let { fresh -> setMem(fresh); save(fresh) }
             }
             return saved
         }
-        val fresh = io { fetch() }
+        val fresh = Busy.track(Busy.labelFor(name)) { io { fetch() } }
         setMem(fresh)
         bg.launch { save(fresh) }
         return fresh

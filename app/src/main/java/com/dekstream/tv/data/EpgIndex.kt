@@ -105,7 +105,10 @@ class EpgIndex(private val http: OkHttpClient, private val cacheDir: java.io.Fil
         }
     }
 
-    private suspend fun downloadAll(key: String, urls: List<String>): Map<String, List<Entry>> {
+    private suspend fun downloadAll(key: String, urls: List<String>): Map<String, List<Entry>> =
+        Busy.track("Updating guide") { downloadAllInner(key, urls) }
+
+    private suspend fun downloadAllInner(key: String, urls: List<String>): Map<String, List<Entry>> {
         if (byChannel.isEmpty()) _status.value = Status.Loading
         try {
             var merged: Map<String, List<Entry>> = emptyMap()

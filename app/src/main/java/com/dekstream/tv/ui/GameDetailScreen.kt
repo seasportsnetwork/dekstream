@@ -501,7 +501,7 @@ object MatchPrefetch {
             .distinctBy { it.id }.take(30)
         if (pick.isEmpty()) return
         warmJob?.cancel()
-        warmJob = scope.launch {
+        warmJob = scope.launch { com.dekstream.tv.data.Busy.track("Finding game channels") {
             // Normalise channels + guide once up front; every game after that is a quick scan.
             runCatching { SportsRepo.prepareAsync(repo.allChannels(), repo.guideIndex()) }
             for (g in pick) {
@@ -511,7 +511,7 @@ object MatchPrefetch {
                     .also { d -> jobs[key] = d; d.invokeOnCompletion { jobs.remove(key, d) } }
                 runCatching { job.await() }
             }
-        }
+        } }
     }
 }
 

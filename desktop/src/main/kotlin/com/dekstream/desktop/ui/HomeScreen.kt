@@ -94,14 +94,16 @@ fun HomeScreen() {
     var topSeries by remember { mutableStateOf<List<Series>>(emptyList()) }
     var games by remember { mutableStateOf<List<Game>>(emptyList()) }
     var upcoming by remember { mutableStateOf<Map<String, List<Game>>>(emptyMap()) }
+    var loadingTop by remember { mutableStateOf(false) }
     LaunchedEffect(Catalog.channels.size, Store.tmdbKey) {
         if (Catalog.channels.isEmpty()) return@LaunchedEffect
-        coroutineScope {
+        loadingTop = true
+        try { coroutineScope {
             val pm = async { Tmdb.popular(false) }; val ps = async { Tmdb.popular(true) }
             val vods = Catalog.allVods(); val ser = Catalog.allSeries()
             topMovies = matchPopular(pm.await(), vods, 10, { it.name }, { it.poster != null })
             topSeries = matchPopular(ps.await(), ser, 10, { it.name }, { it.cover != null })
-        }
+        } } finally { loadingTop = false }
     }
     LaunchedEffect(Store.leagues) {
         while (true) {
@@ -121,6 +123,7 @@ fun HomeScreen() {
     val recents = Store.recents.mapNotNull { Catalog.channel(it) }.take(8)
     val resume = Store.resume.values.sortedByDescending { it.updatedAt }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 26.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(34.dp)) {
         item { Greeting(games.count { it.isLive }) }
         if (featured.isNotEmpty()) item { FeaturedHero(featured) }
@@ -169,6 +172,14 @@ fun HomeScreen() {
                 }
             }
         }
+    }
+    // What's loading right now (guide, channels, movies); fades out when done.
+    val busy = buildList {
+        if (Catalog.loading) add("Loading channels")
+        if (Catalog.guideLoading) add("Updating guide")
+        if (loadingTop) add("Loading movies")
+    }
+    BusyPill(busy, Modifier.align(Alignment.BottomEnd).padding(bottom = 20.dp, end = 24.dp))
     }
 }
 
@@ -372,5 +383,36 @@ private fun Welcome() {
         Text("Welcome to DekTV", color = DS.Text, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
         Text("Add your IPTV playlist to get started.", color = DS.Dim, fontSize = 17.sp, modifier = Modifier.padding(top = 10.dp, bottom = 28.dp))
         ActionButton("Add playlist", Icons.Default.Add, primary = true) { Nav.go(Tab.Settings) }
+    }
+}
+
+
+/** Small status pill: what's loading, then a brief "Up to date", then it fades away. */
+@Composable
+fun BusyPill(tasks: List<String>, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(emptyList<String>()) }
+    var done by remember { mutableStateOf(false) }
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(tasks) {
+        if (tasks.isNotEmpty()) {
+            if (shown.isEmpty()) delay(600)
+            shown = tasks; seen = true; done = false
+        } else {
+            shown = emptyList()
+            if (seen) { done = true; delay(1800); done = false; seen = false }
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(shown.isNotEmpty() || done, modifier,
+        enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        Row(Modifier.clip(RoundedCornerShape(50)).background(Color(0xB3101014)).padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (shown.isNotEmpty()) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = Color.White.copy(alpha = 0.85f), strokeWidth = 1.5.dp)
+                Text("  ${shown.first()}…" + if (shown.size > 1) "  +${shown.size - 1}" else "", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+            } else {
+                Text("✓", color = Color(0xFF34C759), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("  Up to date", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+            }
+        }
     }
 }

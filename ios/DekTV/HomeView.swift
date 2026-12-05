@@ -24,6 +24,16 @@ struct HomeView: View {
     @State private var showCustomize = false
     @State private var showAllGames = false
     @State private var scrolledPastHero = false
+    @State private var loadingTop = false
+    @State private var loadingScores = false
+    private var busyTasks: [String] {
+        var t: [String] = []
+        if catalog.loading { t.append("Loading channels") }
+        if catalog.guideLoading { t.append("Updating guide") }
+        if loadingTop { t.append("Loading movies") }
+        if loadingScores { t.append("Checking scores") }
+        return t
+    }
 
     private var visibleSections: [HomeSection] { store.homeSections.filter { !store.homeHidden.contains($0.rawValue) } }
     private var cinematic: Bool { store.heroStyle == "cinematic" }
@@ -127,6 +137,10 @@ struct HomeView: View {
                         .ignoresSafeArea(edges: .top)
                 }
                 .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topLeading) {
+                // What's loading right now (guide, channels…); fades out when done.
+                BusyPill(tasks: busyTasks).padding(.leading, 20).padding(.top, heroOnTop ? 14 : 4)
             }
             .glassBackdrop()
             .navigationDestination(isPresented: $showSearch) { SearchView() }
@@ -335,6 +349,7 @@ struct HomeView: View {
     }
 
     private func loadScores() async {
+        loadingScores = true; defer { loadingScores = false }
         let ls = leagues
         games = await Sports.today(ls)
         let have = Set(games.map(\.league.key))
@@ -348,6 +363,7 @@ struct HomeView: View {
 
     private func loadTop10() async {
         guard store.active != nil else { return }
+        loadingTop = true; defer { loadingTop = false }
         await catalog.ensure(store.active)
         async let pm = TMDB.popular(tv: false)
         async let ps = TMDB.popular(tv: true)
@@ -1150,5 +1166,53 @@ struct CustomizeHomeView: View {
             }
         }
         .onAppear { order = store.homeSections; hidden = Set(store.homeHidden) }
+    }
+}
+
+
+/// Small status pill: what's loading ("Updating guide…"), then a brief "Up to date", then it fades away.
+struct BusyPill: View {
+    let tasks: [String]
+    @State private var shown: [String] = []
+    @State private var done = false
+    @State private var seen = false
+
+    var body: some View {
+        Group {
+            if !shown.isEmpty || done {
+                HStack(spacing: 6) {
+                    if shown.isEmpty {
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.green)
+                        Text("Up to date")
+                    } else {
+                        ProgressView().controlSize(.mini).tint(.white)
+                        Text(shown[0] + "…" + (shown.count > 1 ? "  +\(shown.count - 1)" : ""))
+                    }
+                }
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 11).padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .environment(\.colorScheme, .dark)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: shown)
+        .animation(.easeInOut(duration: 0.25), value: done)
+        .allowsHitTesting(false)
+        .task(id: tasks) {
+            if !tasks.isEmpty {
+                if shown.isEmpty { try? await Task.sleep(nanoseconds: 600_000_000) }   // skip quick blips
+                guard !Task.isCancelled else { return }
+                shown = tasks; seen = true; done = false
+            } else {
+                shown = []
+                if seen {
+                    done = true
+                    try? await Task.sleep(nanoseconds: 1_800_000_000)
+                    guard !Task.isCancelled else { return }
+                    done = false; seen = false
+                }
+            }
+        }
     }
 }

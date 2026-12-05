@@ -444,6 +444,8 @@ fun HomeScreen(state: AppState) {
             }
             if (all is Load.Loading) item { LoadView(all) {} }
         }
+        // What's loading right now (guide, channels, artwork…), bottom-right; fades out when done.
+        BusyPill(Modifier.align(Alignment.BottomEnd).padding(bottom = 20.dp, end = 24.dp))
     }
 }
 
