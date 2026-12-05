@@ -363,6 +363,10 @@ struct HomeView: View {
 
     private func loadTop10() async {
         guard store.active != nil else { return }
+        // Show the last Top 10 straight away; the fresh one replaces it when ready.
+        if topMovies.1.isEmpty && topSeries.1.isEmpty, let saved = Top10Cache.load(source: store.active?.id) {
+            topMovies = saved.movies; topSeries = saved.series
+        }
         loadingTop = true; defer { loadingTop = false }
         await catalog.ensure(store.active)
         async let pm = TMDB.popular(tv: false)
@@ -371,8 +375,10 @@ struct HomeView: View {
         let vods = await catalog.allVods(), series = await catalog.allSeries()
         let tm = await Task.detached { matchPopular(m.titles, vods, limit: 10, name: { $0.name }, hasArt: { $0.poster != nil }) }.value
         let ts = await Task.detached { matchPopular(s.titles, series, limit: 10, name: { $0.name }, hasArt: { $0.cover != nil }) }.value
-        topMovies = (m.thisWeek, tm)
-        topSeries = (s.thisWeek, ts)
+        // An empty result (e.g. offline) keeps what's on screen.
+        if !tm.isEmpty { topMovies = (m.thisWeek, tm) }
+        if !ts.isEmpty { topSeries = (s.thisWeek, ts) }
+        Top10Cache.save(source: store.active?.id, movies: topMovies, series: topSeries)
         if Ambient.shared.image == nil { Ambient.shared.show(ts.first?.cover ?? tm.first?.poster ?? resumeList.first?.poster) }
     }
 
@@ -1214,5 +1220,24 @@ struct BusyPill: View {
                 }
             }
         }
+    }
+}
+
+
+/// The last Top 10, kept on the phone so Home shows it the moment it opens.
+enum Top10Cache {
+    private struct Saved: Codable { var mWeek: Bool; var movies: [Vod]; var sWeek: Bool; var series: [Series] }
+    private static func key(_ source: String?) -> String { "top10:" + (source ?? "") }
+
+    static func save(source: String?, movies: (Bool, [Vod]), series: (Bool, [Series])) {
+        guard !movies.1.isEmpty || !series.1.isEmpty,
+              let data = try? JSONEncoder().encode(Saved(mWeek: movies.0, movies: movies.1, sWeek: series.0, series: series.1)) else { return }
+        UserDefaults.standard.set(data, forKey: key(source))
+    }
+
+    static func load(source: String?) -> (movies: (Bool, [Vod]), series: (Bool, [Series]))? {
+        guard let data = UserDefaults.standard.data(forKey: key(source)),
+              let s = try? JSONDecoder().decode(Saved.self, from: data) else { return nil }
+        return ((s.mWeek, s.movies), (s.sWeek, s.series))
     }
 }

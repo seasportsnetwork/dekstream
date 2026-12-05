@@ -23,11 +23,13 @@ data class Channel(
     val categoryId: String, val epgId: String?, val url: String? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class Vod(
     val streamId: Int, val name: String, val poster: String?, val categoryId: String,
     val ext: String, val rating: String?, val url: String? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class Series(
     val seriesId: Int, val name: String, val cover: String?, val categoryId: String,
     val plot: String?, val rating: String?, val genre: String?, val releaseDate: String?,
@@ -70,3 +72,23 @@ data class PlayRequest(
     val url: String, val title: String, val subtitle: String? = null, val isLive: Boolean,
     val channel: Channel? = null, val resumeKey: String? = null, val poster: String? = null, val startAt: Long = 0,
 )
+
+
+/** The last Top 10, kept on disk so Home shows it the moment it opens. */
+object Top10Cache {
+    @kotlinx.serialization.Serializable
+    private data class Saved(val movies: List<Vod>, val series: List<Series>)
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private fun file(src: String?) = java.io.File(
+        java.io.File(System.getenv("APPDATA") ?: (System.getProperty("user.home") + java.io.File.separator + ".config"), "DekTV").apply { mkdirs() },
+        "top10-${(src ?: "none").replace(Regex("[^A-Za-z0-9_-]"), "_")}.json")
+
+    fun save(src: String?, movies: List<Vod>, series: List<Series>) {
+        if (movies.isEmpty() && series.isEmpty()) return
+        runCatching { file(src).writeText(json.encodeToString(Saved.serializer(), Saved(movies, series))) }
+    }
+
+    fun load(src: String?): Pair<List<Vod>, List<Series>>? = runCatching {
+        val s = json.decodeFromString(Saved.serializer(), file(src).readText()); s.movies to s.series
+    }.getOrNull()
+}

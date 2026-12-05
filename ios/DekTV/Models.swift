@@ -57,7 +57,7 @@ struct Program: Identifiable, Hashable {
     }
 }
 
-struct Vod: Identifiable, Hashable {
+struct Vod: Identifiable, Hashable, Codable {
     let streamId: Int
     let name: String
     let poster: String?
@@ -68,7 +68,7 @@ struct Vod: Identifiable, Hashable {
     var id: Int { streamId }
 }
 
-struct Series: Identifiable, Hashable {
+struct Series: Identifiable, Hashable, Codable {
     let seriesId: Int
     let name: String
     let cover: String?

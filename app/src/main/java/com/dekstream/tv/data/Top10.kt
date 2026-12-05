@@ -56,11 +56,47 @@ object Top10 {
 
     suspend fun movies(c: Context, repo: Repo): Result<Vod> = withContext(Dispatchers.Default) {
         val (week, popular) = Stremio.popularTitles(c, "movie")
-        Result(pick(popular, repo.allVods(), { it.name }, { it.poster != null }), week)
+        Result(pick(popular, repo.allVods(), { it.name }, { it.poster != null }), week).also { saveMovies(c, repo.source.id, it) }
     }
 
     suspend fun series(c: Context, repo: Repo): Result<Series> = withContext(Dispatchers.Default) {
         val (week, popular) = Stremio.popularTitles(c, "series")
-        Result(pick(popular, repo.allSeries(), { it.name }, { it.cover != null }), week)
+        Result(pick(popular, repo.allSeries(), { it.name }, { it.cover != null }), week).also { saveSeries(c, repo.source.id, it) }
     }
+
+    // The last Top 10 is kept on the device so Home shows it the moment it opens; it's refreshed in the background.
+    private fun prefs(c: Context) = c.getSharedPreferences("top10", Context.MODE_PRIVATE)
+    private fun org.json.JSONObject.s(k: String) = if (isNull(k)) null else optString(k)
+
+    private fun saveMovies(c: Context, src: String, r: Result<Vod>) {
+        if (r.items.isEmpty()) return
+        val a = org.json.JSONArray()
+        r.items.forEach { v -> a.put(org.json.JSONObject().put("id", v.streamId).put("n", v.name).put("p", v.poster).put("c", v.categoryId)
+            .put("e", v.ext).put("r", v.rating).put("u", v.url)) }
+        prefs(c).edit().putString("m:$src", org.json.JSONObject().put("w", r.thisWeek).put("i", a).toString()).apply()
+    }
+
+    private fun saveSeries(c: Context, src: String, r: Result<Series>) {
+        if (r.items.isEmpty()) return
+        val a = org.json.JSONArray()
+        r.items.forEach { v -> a.put(org.json.JSONObject().put("id", v.seriesId).put("n", v.name).put("p", v.cover).put("c", v.categoryId)
+            .put("pl", v.plot).put("r", v.rating).put("g", v.genre).put("d", v.releaseDate).put("b", v.backdrop)) }
+        prefs(c).edit().putString("s:$src", org.json.JSONObject().put("w", r.thisWeek).put("i", a).toString()).apply()
+    }
+
+    fun savedMovies(c: Context, src: String): Result<Vod>? = runCatching {
+        val o = org.json.JSONObject(prefs(c).getString("m:$src", null) ?: return null)
+        val a = o.getJSONArray("i")
+        Result((0 until a.length()).map { a.getJSONObject(it) }.map { j ->
+            Vod(j.getInt("id"), j.getString("n"), j.s("p"), j.optString("c"), j.optString("e"), j.s("r"), j.s("u"))
+        }, o.optBoolean("w"))
+    }.getOrNull()
+
+    fun savedSeries(c: Context, src: String): Result<Series>? = runCatching {
+        val o = org.json.JSONObject(prefs(c).getString("s:$src", null) ?: return null)
+        val a = o.getJSONArray("i")
+        Result((0 until a.length()).map { a.getJSONObject(it) }.map { j ->
+            Series(j.getInt("id"), j.getString("n"), j.s("p"), j.optString("c"), j.s("pl"), j.s("r"), j.s("g"), j.s("d"), j.s("b"))
+        }, o.optBoolean("w"))
+    }.getOrNull()
 }

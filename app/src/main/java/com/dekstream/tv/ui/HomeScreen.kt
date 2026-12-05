@@ -181,6 +181,11 @@ fun HomeScreen(state: AppState) {
     val topSeries by rememberLoad(showSeries, topBucket) {
         if (!showSeries) com.dekstream.tv.data.Top10.Result(emptyList<Series>(), false) else com.dekstream.tv.data.Top10.series(app, repo)
     }
+    // Last saved Top 10, shown instantly until the fresh one arrives.
+    val savedM = remember(repo.source.id) { com.dekstream.tv.data.Top10.savedMovies(app, repo.source.id) }
+    val savedS = remember(repo.source.id) { com.dekstream.tv.data.Top10.savedSeries(app, repo.source.id) }
+    val topM = if (!showMovies) null else topMovies.valueOrNull() ?: savedM
+    val topS = if (!showSeries) null else topSeries.valueOrNull() ?: savedS
     // Live categories for the "On now" rows.
     val catRows by rememberLoad(HomeLayout.shows("categories")) {
         if (!HomeLayout.shows("categories")) return@rememberLoad emptyList()
@@ -193,15 +198,15 @@ fun HomeScreen(state: AppState) {
     val lastChannel = recentIds.firstNotNullOfOrNull { byId[it] }
     val cont = if (showMovies || showSeries) progress.values.sortedByDescending { it.updatedAt } else emptyList()
     // Glass backdrop: start Home on the first thing worth watching until something gets focus.
-    LaunchedEffect(cont.firstOrNull()?.poster, topMovies.valueOrNull()?.items?.firstOrNull()?.poster, topSeries.valueOrNull()?.items?.firstOrNull()?.cover) {
+    LaunchedEffect(cont.firstOrNull()?.poster, topM?.items?.firstOrNull()?.poster, topS?.items?.firstOrNull()?.cover) {
         if (Ambient.image == null) Ambient.image = cont.firstOrNull()?.poster
-            ?: topMovies.valueOrNull()?.items?.firstOrNull()?.poster ?: topSeries.valueOrNull()?.items?.firstOrNull()?.cover
+            ?: topM?.items?.firstOrNull()?.poster ?: topS?.items?.firstOrNull()?.cover
     }
     val myList by app.prefs.myList.collectAsState()
     var featIdx by remember { mutableIntStateOf(0) }
-    val featured = remember(topMovies, topSeries, showMovies, showSeries) {
-        val sm = if (showSeries) topSeries.valueOrNull()?.items.orEmpty().take(4).mapIndexed { i, x -> Featured.Show(x, i + 1) } else emptyList()
-        val mm = if (showMovies) topMovies.valueOrNull()?.items.orEmpty().take(4).mapIndexed { i, x -> Featured.Movie(x, i + 1) } else emptyList()
+    val featured = remember(topM, topS, showMovies, showSeries) {
+        val sm = if (showSeries) topS?.items.orEmpty().take(4).mapIndexed { i, x -> Featured.Show(x, i + 1) } else emptyList()
+        val mm = if (showMovies) topM?.items.orEmpty().take(4).mapIndexed { i, x -> Featured.Movie(x, i + 1) } else emptyList()
         (0 until maxOf(sm.size, mm.size)).flatMap { k -> listOfNotNull(sm.getOrNull(k), mm.getOrNull(k)) }
     }
     // Fetch the hero art for all picks up front so it's there when each one shows.
@@ -422,7 +427,7 @@ fun HomeScreen(state: AppState) {
                     }
                 }
             }
-            topMovies.valueOrNull()?.takeIf { it.items.size >= 3 }?.let { t ->
+            topM?.takeIf { it.items.size >= 3 }?.let { t ->
                 item(key = "top-m") { Top10Header("Movies", t.thisWeek, Modifier.padding(horizontal = pad)) }
                 item(key = "top-mr") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = pad)) {
@@ -432,7 +437,7 @@ fun HomeScreen(state: AppState) {
                     }
                 }
             }
-            topSeries.valueOrNull()?.takeIf { it.items.size >= 3 }?.let { t ->
+            topS?.takeIf { it.items.size >= 3 }?.let { t ->
                 item(key = "top-s") { Top10Header("Series", t.thisWeek, Modifier.padding(horizontal = pad)) }
                 item(key = "top-sr") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = pad)) {

@@ -65,6 +65,7 @@ import com.dekstream.desktop.data.Sports
 import com.dekstream.desktop.data.Store
 import com.dekstream.desktop.data.Tmdb
 import com.dekstream.desktop.data.Vod
+import com.dekstream.desktop.data.Top10Cache
 import com.dekstream.desktop.data.cleanTitle
 import com.dekstream.desktop.data.matchPopular
 import kotlinx.coroutines.async
@@ -90,8 +91,10 @@ fun leaguesChosen(): List<League> = (Store.leagues ?: League.all.map { it.key })
 fun HomeScreen() {
     val active = Store.active
     if (active == null) { Welcome(); return }
-    var topMovies by remember { mutableStateOf<List<Vod>>(emptyList()) }
-    var topSeries by remember { mutableStateOf<List<Series>>(emptyList()) }
+    // The last Top 10 shows straight away; the fresh one replaces it when ready.
+    val saved = remember(active.id) { Top10Cache.load(active.id) }
+    var topMovies by remember(active.id) { mutableStateOf(saved?.first ?: emptyList()) }
+    var topSeries by remember(active.id) { mutableStateOf(saved?.second ?: emptyList()) }
     var games by remember { mutableStateOf<List<Game>>(emptyList()) }
     var upcoming by remember { mutableStateOf<Map<String, List<Game>>>(emptyMap()) }
     var loadingTop by remember { mutableStateOf(false) }
@@ -101,8 +104,11 @@ fun HomeScreen() {
         try { coroutineScope {
             val pm = async { Tmdb.popular(false) }; val ps = async { Tmdb.popular(true) }
             val vods = Catalog.allVods(); val ser = Catalog.allSeries()
-            topMovies = matchPopular(pm.await(), vods, 10, { it.name }, { it.poster != null })
-            topSeries = matchPopular(ps.await(), ser, 10, { it.name }, { it.cover != null })
+            val m = matchPopular(pm.await(), vods, 10, { it.name }, { it.poster != null })
+            val s = matchPopular(ps.await(), ser, 10, { it.name }, { it.cover != null })
+            if (m.isNotEmpty()) topMovies = m
+            if (s.isNotEmpty()) topSeries = s
+            Top10Cache.save(active.id, topMovies, topSeries)
         } } finally { loadingTop = false }
     }
     LaunchedEffect(Store.leagues) {
