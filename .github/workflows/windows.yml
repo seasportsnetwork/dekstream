@@ -39,7 +39,7 @@ jobs:
           set -e
           VER=3.0.21
           curl -fL --retry 3 -o vlc.zip "https://get.videolan.org/vlc/$VER/win64/vlc-$VER-win64.zip"
-          unzip -q vlc.zip -d vlc
+          mkdir -p vlc && (command -v unzip >/dev/null && unzip -q vlc.zip -d vlc || 7z x -y -ovlc vlc.zip >/dev/null)
           SRC="vlc/vlc-$VER"
           DEST=desktop/resources/windows
           mkdir -p "$DEST"
