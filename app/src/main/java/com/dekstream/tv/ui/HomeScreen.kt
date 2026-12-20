@@ -253,6 +253,14 @@ fun HomeScreen(state: AppState) {
     BoxWithConstraints(Modifier.fillMaxSize().then(if (Ambient.on) Modifier else Modifier.background(DS.Bg))) {
         val wide = maxWidth >= 720.dp
         val pad = if (wide) 32.dp else 18.dp
+        // On TV, Compose scrolls the page so the focused item sits near the top. Inside the Scores card that
+        // yanked the whole page up whenever you moved to the top game, so while you're in it the page only
+        // scrolls if a card would otherwise be cut off.
+        var inScores by remember { mutableStateOf(false) }
+        val tvSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides if (inScores) MinimalScroll else tvSpec,
+        ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
             // ---- Header ----
             item {
@@ -312,7 +320,8 @@ fun HomeScreen(state: AppState) {
                     }
                 }
                 val side: @Composable (Modifier) -> Unit = { m ->
-                    ScoresPanel(gameList, upcoming.valueOrNull().orEmpty(), leagueKeys.mapNotNull { app.sports.league(it) }.filter { !it.racing }, { pickLeagues = true }, hide, favTeams, games is Load.Loading, leagueKeys.isEmpty(), m,
+                    ScoresPanel(gameList, upcoming.valueOrNull().orEmpty(), leagueKeys.mapNotNull { app.sports.league(it) }.filter { !it.racing }, { pickLeagues = true }, hide, favTeams, games is Load.Loading, leagueKeys.isEmpty(),
+                        m.onFocusChanged { inScores = it.hasFocus },
                         onGame = { g -> state.push(Route.GameDetail(g)) })
                 }
                 if (wide) {
@@ -448,6 +457,7 @@ fun HomeScreen(state: AppState) {
                 }
             }
             if (all is Load.Loading) item { LoadView(all) {} }
+        }
         }
         // What's loading right now (guide, channels, artwork…), bottom-right; fades out when done.
         BusyPill(Modifier.align(Alignment.BottomEnd).padding(bottom = 20.dp, end = 24.dp))
@@ -1038,5 +1048,16 @@ private object LogoTone {
         }.getOrDefault(false)
         cache[url] = light
         return light
+    }
+}
+
+
+/** Scroll only as far as needed to show the focused item fully (no re-centering). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private object MinimalScroll : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
+        offset >= 0f && offset + size <= containerSize -> 0f
+        offset < 0f || size > containerSize -> offset
+        else -> offset + size - containerSize
     }
 }
