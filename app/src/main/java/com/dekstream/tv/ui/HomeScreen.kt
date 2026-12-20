@@ -110,6 +110,7 @@ private fun EpgIndex.Entry.toProgram() = Program(title, desc, startMs, endMs, fa
 /** Something coming up on one of your channels. */
 private data class UpNext(val channel: Channel, val program: Program)
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(state: AppState) {
     val app = DekStreamApp.instance
