@@ -192,48 +192,6 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
     var showOptions by remember { mutableStateOf(false) }
     // ---- Online subtitles (OpenSubtitles + subtitle addons), like Nuvio ----
     var mediaUrl by remember { mutableStateOf<String?>(null) }
-    var onlineSubs by remember { mutableStateOf<List<com.dekstream.tv.data.SubTrack>?>(null) }
-    var subPick by remember { mutableStateOf<com.dekstream.tv.data.SubTrack?>(null) }
-    var subOffset by remember { mutableStateOf(0L) }
-    var subBusy by remember { mutableStateOf(false) }
-    fun applySub(t: com.dekstream.tv.data.SubTrack, offset: Long) {
-        val url = mediaUrl ?: return
-        subBusy = true
-        scope.launch {
-            val prepared = com.dekstream.tv.data.Subtitles.prepare(context, t, offset)
-            subBusy = false
-            if (prepared == null) { notice = "Couldn't download those subtitles. Try another."; return@launch }
-            val (uri, mime) = prepared
-            val pos = player.currentPosition
-            val cfg = MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(mime).setLanguage(t.code)
-                .setLabel("${t.language} · online").setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build()
-            player.setMediaItem(MediaItem.Builder().setUri(url).setSubtitleConfigurations(listOf(cfg)).build(), pos)
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
-                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
-                .setPreferredTextLanguage(t.code).build()
-            player.prepare(); player.playWhenReady = true
-            subPick = t; subOffset = offset
-        }
-    }
-    LaunchedEffect(current.url) {
-        onlineSubs = null; subPick = null; subOffset = 0L
-        if (current.isLive) return@LaunchedEffect
-        val id = runCatching { com.dekstream.tv.data.Subtitles.idFor(current) }.getOrNull() ?: run { onlineSubs = emptyList(); return@LaunchedEffect }
-        val found = runCatching { com.dekstream.tv.data.Subtitles.find(context, id.first, id.second) }.getOrDefault(emptyList())
-        onlineSubs = found
-        if (com.dekstream.tv.data.PlaybackPrefs.subsAuto) {
-            val lang = com.dekstream.tv.data.PlaybackPrefs.subLang
-            // Wait for the video's own tracks; only fetch online if it has none in your language.
-            repeat(20) { if (player.currentTracks.groups.isNotEmpty()) return@repeat; delay(500) }
-            val hasOwn = player.currentTracks.groups.any { g -> g.type == androidx.media3.common.C.TRACK_TYPE_TEXT &&
-                (0 until g.length).any { com.dekstream.tv.data.Subtitles.toTwoLetter(g.getTrackFormat(it).language ?: "") == lang } }
-            if (hasOwn) {
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(lang).build()
-            } else found.firstOrNull { it.code == lang }?.let { applySub(it, 0L) }
-        }
-    }
     var digits by remember { mutableStateOf("") }
     var resizeIdx by remember { mutableIntStateOf(app.channelMemory.resize(request.channel?.streamId)) }
     /** The channel before this one (Previous channel button / LAST key). */
@@ -383,6 +341,48 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
         touch++
     }
 
+    var onlineSubs by remember { mutableStateOf<List<com.dekstream.tv.data.SubTrack>?>(null) }
+    var subPick by remember { mutableStateOf<com.dekstream.tv.data.SubTrack?>(null) }
+    var subOffset by remember { mutableStateOf(0L) }
+    var subBusy by remember { mutableStateOf(false) }
+    fun applySub(t: com.dekstream.tv.data.SubTrack, offset: Long) {
+        val url = mediaUrl ?: return
+        subBusy = true
+        scope.launch {
+            val prepared = com.dekstream.tv.data.Subtitles.prepare(context, t, offset)
+            subBusy = false
+            if (prepared == null) { notice = "Couldn't download those subtitles. Try another."; return@launch }
+            val (uri, mime) = prepared
+            val pos = player.currentPosition
+            val cfg = MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(mime).setLanguage(t.code)
+                .setLabel("${t.language} · online").setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build()
+            player.setMediaItem(MediaItem.Builder().setUri(url).setSubtitleConfigurations(listOf(cfg)).build(), pos)
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguage(t.code).build()
+            player.prepare(); player.playWhenReady = true
+            subPick = t; subOffset = offset
+        }
+    }
+    LaunchedEffect(current.url) {
+        onlineSubs = null; subPick = null; subOffset = 0L
+        if (current.isLive) return@LaunchedEffect
+        val id = runCatching { com.dekstream.tv.data.Subtitles.idFor(current) }.getOrNull() ?: run { onlineSubs = emptyList(); return@LaunchedEffect }
+        val found = runCatching { com.dekstream.tv.data.Subtitles.find(context, id.first, id.second) }.getOrDefault(emptyList())
+        onlineSubs = found
+        if (com.dekstream.tv.data.PlaybackPrefs.subsAuto) {
+            val lang = com.dekstream.tv.data.PlaybackPrefs.subLang
+            // Wait for the video's own tracks; only fetch online if it has none in your language.
+            repeat(20) { if (player.currentTracks.groups.isNotEmpty()) return@repeat; delay(500) }
+            val hasOwn = player.currentTracks.groups.any { g -> g.type == androidx.media3.common.C.TRACK_TYPE_TEXT &&
+                (0 until g.length).any { com.dekstream.tv.data.Subtitles.toTwoLetter(g.getTrackFormat(it).language ?: "") == lang } }
+            if (hasOwn) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(lang).build()
+            } else found.firstOrNull { it.code == lang }?.let { applySub(it, 0L) }
+        }
+    }
     // ---- Self-healing streams ----
     fun failover(reason: String) {
         val ch = current.channel ?: return
