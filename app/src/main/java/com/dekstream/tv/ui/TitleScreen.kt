@@ -120,6 +120,7 @@ fun TitleScreen(initial: MetaPreview, state: AppState) {
                     m.id.takeIf { it.startsWith("tt") }, m.name, m.year?.take(4),
                     BasicCredits(d?.cast.orEmpty(), d?.director, d?.writers.orEmpty(), d?.trailer),
                     onAddKey = { state.push(Route.Addons) }, modifier = Modifier.padding(top = 4.dp).widthIn(max = 1400.dp),
+                    onOpen = { m2 -> state.push(Route.Title(m2)) },
                 )
             }
             if (detail is Load.Loading) item { CircularProgressIndicator(color = DS.Accent, modifier = Modifier.padding(top = 30.dp).size(28.dp)) }

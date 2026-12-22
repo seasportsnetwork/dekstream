@@ -111,6 +111,7 @@ data class BasicCredits(val cast: List<String>, val director: String?, val write
 fun DetailExtras(
     type: String, tmdbId: String?, imdbId: String?, title: String, year: String?, basic: BasicCredits,
     onAddKey: () -> Unit, modifier: Modifier = Modifier,
+    onOpen: ((com.dekstream.tv.data.MetaPreview) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val hasKey = remember { Stremio.tmdbKey(ctx).isNotBlank() }
@@ -139,6 +140,13 @@ fun DetailExtras(
             ExtrasLabel("Cast")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(cast.take(20), key = { it.name + (it.character ?: "") }) { CastCircle(it) }
+            }
+        }
+        val similar = e?.similar.orEmpty()
+        if (similar.isNotEmpty() && onOpen != null) {
+            ExtrasLabel("More like this")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                items(similar, key = { it.id }) { m -> SimilarCard(m) { onOpen(m) } }
             }
         }
         val reviews = e?.reviews.orEmpty()
@@ -326,3 +334,39 @@ private fun Modifier.androidx_onKey(handle: (String) -> Boolean): Modifier = thi
         }
     }
     .focusable()
+
+
+@Composable
+private fun SimilarCard(m: com.dekstream.tv.data.MetaPreview, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.width(150.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).softFocus(shape).clip(shape).background(DS.Surface2).tvClickable(onClick)) {
+            AsyncImage(m.poster, m.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            m.rating?.let {
+                Box(Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.7f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)) { Text("★ $it", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+        Text(m.name, color = DS.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp))
+        m.year?.let { Text(it, color = DS.TextDim, fontSize = 12.sp) }
+    }
+}
+
+/**
+ * Opens a "More like this" pick: straight to your provider's copy if you have it (so Play works right away),
+ * otherwise the Discover page for it.
+ */
+suspend fun openSimilar(state: AppState, m: com.dekstream.tv.data.MetaPreview) {
+    val repo = com.dekstream.tv.DekStreamApp.instance.repo
+    fun norm(x: String) = com.dekstream.tv.data.Top10.displayName(x).lowercase().replace(Regex("[^a-z0-9]"), "")
+    val want = norm(m.name)
+    if (repo != null && want.isNotBlank()) {
+        if (m.type == "movie") {
+            runCatching { repo.allVods() }.getOrNull()?.firstOrNull { norm(it.name) == want }?.let { state.push(Route.MovieDetail(it)); return }
+        } else {
+            runCatching { repo.allSeries() }.getOrNull()?.firstOrNull { norm(it.name) == want }?.let { state.push(Route.SeriesDetail(it)); return }
+        }
+    }
+    state.push(Route.Title(m))
+}

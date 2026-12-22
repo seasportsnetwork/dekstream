@@ -190,6 +190,50 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
     val allChannels by produceState(emptyList<Channel>()) { value = runCatching { repo?.allChannels() }.getOrNull().orEmpty() }
     val recentIds by app.prefs.recentChannels.collectAsState()
     var showOptions by remember { mutableStateOf(false) }
+    // ---- Online subtitles (OpenSubtitles + subtitle addons), like Nuvio ----
+    var mediaUrl by remember { mutableStateOf<String?>(null) }
+    var onlineSubs by remember { mutableStateOf<List<com.dekstream.tv.data.SubTrack>?>(null) }
+    var subPick by remember { mutableStateOf<com.dekstream.tv.data.SubTrack?>(null) }
+    var subOffset by remember { mutableStateOf(0L) }
+    var subBusy by remember { mutableStateOf(false) }
+    fun applySub(t: com.dekstream.tv.data.SubTrack, offset: Long) {
+        val url = mediaUrl ?: return
+        subBusy = true
+        scope.launch {
+            val prepared = com.dekstream.tv.data.Subtitles.prepare(context, t, offset)
+            subBusy = false
+            if (prepared == null) { notice = "Couldn't download those subtitles. Try another."; return@launch }
+            val (uri, mime) = prepared
+            val pos = player.currentPosition
+            val cfg = MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(mime).setLanguage(t.code)
+                .setLabel("${t.language} · online").setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build()
+            player.setMediaItem(MediaItem.Builder().setUri(url).setSubtitleConfigurations(listOf(cfg)).build(), pos)
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguage(t.code).build()
+            player.prepare(); player.playWhenReady = true
+            subPick = t; subOffset = offset
+        }
+    }
+    LaunchedEffect(current.url) {
+        onlineSubs = null; subPick = null; subOffset = 0L
+        if (current.isLive) return@LaunchedEffect
+        val id = runCatching { com.dekstream.tv.data.Subtitles.idFor(current) }.getOrNull() ?: run { onlineSubs = emptyList(); return@LaunchedEffect }
+        val found = runCatching { com.dekstream.tv.data.Subtitles.find(context, id.first, id.second) }.getOrDefault(emptyList())
+        onlineSubs = found
+        if (com.dekstream.tv.data.PlaybackPrefs.subsAuto) {
+            val lang = com.dekstream.tv.data.PlaybackPrefs.subLang
+            // Wait for the video's own tracks; only fetch online if it has none in your language.
+            repeat(20) { if (player.currentTracks.groups.isNotEmpty()) return@repeat; delay(500) }
+            val hasOwn = player.currentTracks.groups.any { g -> g.type == androidx.media3.common.C.TRACK_TYPE_TEXT &&
+                (0 until g.length).any { com.dekstream.tv.data.Subtitles.toTwoLetter(g.getTrackFormat(it).language ?: "") == lang } }
+            if (hasOwn) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(lang).build()
+            } else found.firstOrNull { it.code == lang }?.let { applySub(it, 0L) }
+        }
+    }
     var digits by remember { mutableStateOf("") }
     var resizeIdx by remember { mutableIntStateOf(app.channelMemory.resize(request.channel?.streamId)) }
     /** The channel before this one (Previous channel button / LAST key). */
@@ -332,6 +376,7 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
         quality = emptyList()
         errorsHere = 0; started = false; loadStartedAt = System.currentTimeMillis()
         val url = runCatching { repo?.provider?.resolve(current.url) ?: current.url }.getOrDefault(current.url)
+        mediaUrl = url
         player.setMediaItem(MediaItem.fromUri(url), current.startPositionMs)
         player.prepare()
         player.playWhenReady = true
@@ -808,6 +853,9 @@ fun PlayerScreen(request: PlayRequest, zapList: List<Channel>, onExit: () -> Uni
                 onResize = { resizeIdx = it; app.channelMemory.setResize(current.channel?.streamId, it) },
                 onDismiss = { showOptions = false; touch++ },
                 onAudioPicked = { lang, label -> current.channel?.let { app.channelMemory.setAudio(it.streamId, lang, label) } },
+                online = if (current.isLive) null else OnlineSubs(onlineSubs, subPick, subOffset, subBusy,
+                    onPick = { applySub(it, subOffset) },
+                    onOffset = { o -> subPick?.let { applySub(it, o) } }),
             )
         }
     }
@@ -1086,10 +1134,13 @@ private fun applyCaptionStyle(v: PlayerView) {
     val sv = v.subtitleView ?: return
     val pp = com.dekstream.tv.data.PlaybackPrefs
     val bg = when (pp.captionBg) { 0 -> android.graphics.Color.TRANSPARENT; 2 -> android.graphics.Color.BLACK; else -> 0x99000000.toInt() }
+    val fg = when (pp.captionColor) { 1 -> 0xFFFFE14D.toInt(); 2 -> 0xFFE6E6E6.toInt(); else -> android.graphics.Color.WHITE }
+    sv.setApplyEmbeddedStyles(false)   // our size/colour win over the file's own styling, like Nuvio
     sv.setStyle(androidx.media3.ui.CaptionStyleCompat(
-        android.graphics.Color.WHITE, bg, android.graphics.Color.TRANSPARENT,
-        if (pp.captionBg == 0) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW else androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,
-        android.graphics.Color.BLACK, null,
+        fg, bg, android.graphics.Color.TRANSPARENT,
+        if (pp.captionBg == 0) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE else androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+        android.graphics.Color.BLACK,
+        if (pp.captionBold) android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD) else android.graphics.Typeface.SANS_SERIF,
     ))
     sv.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * listOf(0.8f, 1f, 1.3f, 1.6f)[pp.captionSize.coerceIn(0, 3)])
     sv.setBottomPaddingFraction(if (pp.captionHigh) 0.2f else androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)

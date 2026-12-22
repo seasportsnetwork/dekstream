@@ -16,6 +16,11 @@ object PlaybackPrefs {
     var captionSize by mutableStateOf(1); private set      // 0 small, 1 normal, 2 large, 3 extra large
     var captionBg by mutableStateOf(1); private set        // 0 none, 1 shaded, 2 solid
     var captionHigh by mutableStateOf(false); private set  // raise captions above the bottom
+    /** Subtitles: preferred language (ISO 639-1), turn on by themselves for movies & shows, text colour, bold. */
+    var subLang by mutableStateOf("en"); private set
+    var subsAuto by mutableStateOf(false); private set
+    var captionColor by mutableStateOf(0); private set     // 0 white, 1 yellow, 2 light grey
+    var captionBold by mutableStateOf(true); private set
     /** "home", "guide" or "last" (last channel). */
     var startOn by mutableStateOf("home"); private set
     var bestVersion by mutableStateOf(true); private set
@@ -31,6 +36,10 @@ object PlaybackPrefs {
         captionBg = sp.getInt("capBg", 1)
         captionHigh = sp.getBoolean("capHigh", false)
         startOn = sp.getString("startOn", "home")!!
+        subLang = sp.getString("subLang", null) ?: java.util.Locale.getDefault().language.ifBlank { "en" }
+        subsAuto = sp.getBoolean("subsAuto", false)
+        captionColor = sp.getInt("capColor", 0)
+        captionBold = sp.getBoolean("capBold", true)
         bestVersion = sp.getBoolean("best", true)
         burnIn = sp.getBoolean("burnIn", true)
         multiview = sp.getBoolean("multiview", false)
@@ -42,6 +51,10 @@ object PlaybackPrefs {
     fun changeCaptionSize(v: Int) { captionSize = v; sp.edit().putInt("capSize", v).apply() }
     fun changeCaptionBg(v: Int) { captionBg = v; sp.edit().putInt("capBg", v).apply() }
     fun changeCaptionHigh(v: Boolean) { captionHigh = v; sp.edit().putBoolean("capHigh", v).apply() }
+    fun changeSubLang(v: String) { subLang = v; sp.edit().putString("subLang", v).apply() }
+    fun changeSubsAuto(v: Boolean) { subsAuto = v; sp.edit().putBoolean("subsAuto", v).apply() }
+    fun changeCaptionColor(v: Int) { captionColor = v; sp.edit().putInt("capColor", v).apply() }
+    fun changeCaptionBold(v: Boolean) { captionBold = v; sp.edit().putBoolean("capBold", v).apply() }
     fun changeStartOn(v: String) { startOn = v; sp.edit().putString("startOn", v).apply() }
     fun changeBestVersion(v: Boolean) { bestVersion = v; sp.edit().putBoolean("best", v).apply() }
     fun changeBurnIn(v: Boolean) { burnIn = v; sp.edit().putBoolean("burnIn", v).apply() }

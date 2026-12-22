@@ -41,7 +41,7 @@ data class CastMember(val name: String, val character: String?, val photo: Strin
 data class Review(val author: String, val rating: Double?, val content: String, val created: String?)
 data class Trailer(val name: String, val youtubeId: String)
 data class TitleExtras(val cast: List<CastMember>, val directors: List<String>, val writers: List<String>, val reviews: List<Review>,
-    val trailers: List<Trailer> = emptyList())
+    val trailers: List<Trailer> = emptyList(), val similar: List<MetaPreview> = emptyList())
 
 /** A playable source an addon offered. */
 data class StreamItem(val addon: String, val name: String, val title: String, val url: String) {
@@ -362,7 +362,7 @@ object Stremio {
                     .optJSONArray("results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 }?.toString()
             } ?: return null
         val credits = if (tv) "aggregate_credits" else "credits"
-        val o = getJson("https://api.themoviedb.org/3/$kind/$id?append_to_response=$credits,reviews,videos&api_key=${enc(key)}", day)
+        val o = getJson("https://api.themoviedb.org/3/$kind/$id?append_to_response=$credits,reviews,videos,recommendations,similar&api_key=${enc(key)}", day)
         val cr = o.optJSONObject(credits)
         val castArr = cr?.optJSONArray("cast")
         val cast = if (castArr == null) emptyList() else (0 until minOf(castArr.length(), 20)).map { i ->
@@ -391,7 +391,10 @@ object Stremio {
             .filter { it.optString("site") == "YouTube" && it.optString("type") in setOf("Trailer", "Teaser") && it.optString("key").isNotBlank() }
             .sortedWith(compareBy({ if (it.optString("type") == "Trailer") 0 else 1 }, { if (it.optBoolean("official")) 0 else 1 }))
             .map { Trailer(it.optString("name").ifBlank { "Trailer" }, it.optString("key")) }.distinctBy { it.youtubeId }.take(6)
-        TitleExtras(cast, directors.filter { it.isNotBlank() }.take(3), writers, reviews, trailers)
+        // "More like this": TMDB's recommendations (people who liked this also watched), topped up with similar titles.
+        fun list(name: String) = o.optJSONObject(name)?.optJSONArray("results")?.let { a -> (0 until a.length()).mapNotNull { Collections.tmdbPreview(a.optJSONObject(it), tv) } }.orEmpty()
+        val similar = (list("recommendations") + list("similar")).filter { !it.upcoming }.distinctBy { it.id }.take(20)
+        TitleExtras(cast, directors.filter { it.isNotBlank() }.take(3), writers, reviews, trailers, similar)
     }.getOrNull()
 
     /** Art for the Home hero: a text-free wide backdrop, the title logo, first genre, year and overview. */

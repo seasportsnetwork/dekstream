@@ -1,5 +1,7 @@
 package com.dekstream.tv.ui
 
+import kotlinx.coroutines.launch
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -213,6 +215,7 @@ private fun Hero(image: String?, content: @Composable () -> Unit) {
 
 @Composable
 fun MovieDetailScreen(v: Vod, state: AppState) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val app = DekStreamApp.instance
     val repo = app.repo ?: return
     val info by rememberLoad(v.streamId) { repo.vodInfo(v) }
@@ -308,6 +311,7 @@ fun MovieDetailScreen(v: Vod, state: AppState) {
                     p?.year ?: i?.releaseDate?.take(4),
                     BasicCredits(castNames, meta?.director ?: i?.director, meta?.writers.orEmpty(), meta?.trailer),
                     onAddKey = { state.push(Route.Addons) }, modifier = Modifier.padding(top = 8.dp),
+                    onOpen = { m -> scope.launch { openSimilar(state, m) } },
                 )
             }
         }
@@ -316,6 +320,7 @@ fun MovieDetailScreen(v: Vod, state: AppState) {
 
 @Composable
 fun SeriesDetailScreen(s: Series, state: AppState) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val app = DekStreamApp.instance
     val repo = app.repo ?: return
     val info by rememberLoad(s.seriesId) { repo.seriesInfo(s) }
@@ -353,6 +358,7 @@ fun SeriesDetailScreen(s: Series, state: AppState) {
                     smeta?.preview?.name ?: com.dekstream.tv.data.Top10.displayName(s.name), smeta?.preview?.year?.take(4) ?: s.releaseDate?.take(4),
                     BasicCredits(castNames, smeta?.director, smeta?.writers.orEmpty(), smeta?.trailer),
                     onAddKey = { state.push(Route.Addons) }, modifier = Modifier.padding(top = 4.dp),
+                    onOpen = { m -> scope.launch { openSimilar(state, m) } },
                 )
             }
         }

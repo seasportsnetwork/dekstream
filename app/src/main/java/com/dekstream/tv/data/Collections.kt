@@ -175,7 +175,7 @@ object Collections {
         if (s.tmdbType == "COLLECTION") out.sortedBy { it.year ?: "9999" } else out
     }
 
-    private fun tmdbPreview(m: JSONObject?, tv: Boolean): MetaPreview? {
+    fun tmdbPreview(m: JSONObject?, tv: Boolean): MetaPreview? {
         m ?: return null
         val poster = m.optString("poster_path").ifBlank { return null }
         val date = m.optString(if (tv) "first_air_date" else "release_date").ifBlank { m.optString("release_date") }

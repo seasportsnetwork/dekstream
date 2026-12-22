@@ -46,6 +46,19 @@ fun PlaybackSettingsScreen(state: AppState) {
             Choice("Guide", P.startOn == "guide") { P.changeStartOn("guide") }
             Choice("Last channel", P.startOn == "last") { P.changeStartOn("last") }
         }
+        Option("Subtitles: language", "Online subtitles in this language are listed first, and picked when subtitles turn on by themselves.") {
+            listOf("en" to "English", "es" to "Spanish", "fr" to "French", "pt" to "Portuguese", "de" to "German", "it" to "Italian",
+                "ar" to "Arabic", "hi" to "Hindi", "ko" to "Korean", "ja" to "Japanese", "zh" to "Chinese", "tl" to "Filipino")
+                .forEach { (c, l) -> Choice(l, P.subLang == c) { P.changeSubLang(c) } }
+        }
+        Option("Subtitles: movies & shows", "On: subtitles in your language start by themselves (found online if the video has none).") {
+            Choice("Off until I pick", !P.subsAuto) { P.changeSubsAuto(false) }
+            Choice("Turn on automatically", P.subsAuto) { P.changeSubsAuto(true) }
+        }
+        Option("Captions: text", null) {
+            listOf("White", "Yellow", "Soft grey").forEachIndexed { i, l -> Choice(l, P.captionColor == i) { P.changeCaptionColor(i) } }
+            Choice("Bold", P.captionBold) { P.changeCaptionBold(!P.captionBold) }
+        }
         Option("Captions: size", null) {
             listOf("Small", "Normal", "Large", "Extra large").forEachIndexed { i, l -> Choice(l, P.captionSize == i) { P.changeCaptionSize(i) } }
         }

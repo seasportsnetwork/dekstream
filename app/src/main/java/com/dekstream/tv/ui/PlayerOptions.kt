@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -90,6 +92,7 @@ fun PlayerOptionsDialog(
     onResize: (Int) -> Unit,
     onDismiss: () -> Unit,
     onAudioPicked: (language: String?, label: String) -> Unit = { _, _ -> },
+    online: OnlineSubs? = null,
 ) {
     var refresh by remember { mutableIntStateOf(0) }
     val tracks = remember(refresh) { player.currentTracks }
@@ -129,7 +132,35 @@ fun PlayerOptionsDialog(
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                 refresh++
             }
-            text.forEach { c -> OptionRow(c.label, c.selected && !textOff) { pick(c, C.TRACK_TYPE_TEXT) } }
+            text.filter { online?.picked == null || !it.label.endsWith("online") }.forEach { c -> OptionRow(c.label, c.selected && !textOff && online?.picked == null) { pick(c, C.TRACK_TYPE_TEXT) } }
+
+            if (online != null) {
+                SectionLabel("FIND SUBTITLES ONLINE")
+                when {
+                    online.list == null -> Text("Searching OpenSubtitles…", color = DS.TextDim, fontSize = 14.sp)
+                    online.list.isEmpty() -> Text("No online subtitles found for this title.", color = DS.TextDim, fontSize = 14.sp)
+                    else -> {
+                        if (online.busy) Text("Loading subtitles…", color = DS.TextDim, fontSize = 13.sp)
+                        if (online.picked != null) {
+                            Text("Out of sync? Shift the timing:", color = DS.TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CategoryChip("−1s", false) { online.onOffset(online.offset - 1000) }
+                                CategoryChip("−0.25s", false) { online.onOffset(online.offset - 250) }
+                                CategoryChip(if (online.offset == 0L) "In sync" else String.format(java.util.Locale.US, "%+.2fs · reset", online.offset / 1000f), online.offset == 0L) { online.onOffset(0) }
+                                CategoryChip("+0.25s", false) { online.onOffset(online.offset + 250) }
+                                CategoryChip("+1s", false) { online.onOffset(online.offset + 1000) }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        // Grouped by language, preferred first; numbered so different files are told apart.
+                        val counts = HashMap<String, Int>()
+                        online.list.take(40).forEach { t ->
+                            val n = (counts[t.language] ?: 0) + 1; counts[t.language] = n
+                            OptionRow("${t.language} $n · ${t.source}", online.picked?.url == t.url) { online.onPick(t) }
+                        }
+                    }
+                }
+            }
 
             SectionLabel("SLEEP TIMER")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,3 +203,14 @@ private fun OptionRow(label: String, selected: Boolean, modifier: Modifier = Mod
 }
 
 @Suppress("unused") private val transparent = Color.Transparent
+
+
+/** Online subtitles shown in the options dialog. */
+class OnlineSubs(
+    val list: List<com.dekstream.tv.data.SubTrack>?,
+    val picked: com.dekstream.tv.data.SubTrack?,
+    val offset: Long,
+    val busy: Boolean,
+    val onPick: (com.dekstream.tv.data.SubTrack) -> Unit,
+    val onOffset: (Long) -> Unit,
+)
