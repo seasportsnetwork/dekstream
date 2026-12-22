@@ -108,39 +108,40 @@ fun ChannelArtCard(c: Channel, now: Program?, width: Dp, onClick: () -> Unit, on
     }
 }
 
-/** One row of the Now & next strip: logo, what's on now (with progress behind it), what's next. */
+/**
+ * Now & next card: compact tile for a sideways row. Logo and channel on top, what's on now with a thin
+ * progress bar and time left, then what's next underneath.
+ */
 @Composable
-fun NowNextStrip(c: Channel, now: Program?, next: Program?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun NowNextCard(c: Channel, now: Program?, next: Program?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(16.dp)
-    Row(
-        modifier.fillMaxWidth().height(76.dp).focusRing(shape, 1.02f).clip(shape).tvClickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier.width(340.dp).height(156.dp).focusRing(shape, 1.04f).clip(shape)
+            .background(if (DS.Light) Color(0xFFF2F2F5) else Color(0x14FFFFFF))
+            .tvClickable(onClick = onClick).padding(14.dp),
     ) {
-        LogoGlow(c.icon, Modifier.width(132.dp).fillMaxHeight().clip(RoundedCornerShape(16.dp)), scale = 0.72f)
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color(0xBF1C3B37))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(progressOf(now)).background(Color.White.copy(alpha = 0.07f)))
-            Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(c.name, color = DS.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, false))
-                    if (now != null) Text("  ${fmtTime(now.startMs)}", color = DS.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(DS.Live))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LogoGlow(c.icon, Modifier.width(64.dp).height(36.dp).clip(RoundedCornerShape(8.dp)), scale = 0.8f)
+            Text(c.name, color = DS.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 10.dp))
+            Box(Modifier.padding(start = 6.dp).size(6.dp).clip(CircleShape).background(DS.Live))
+        }
+        Text(now?.title ?: "Live now", color = DS.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+        if (now != null) {
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(DS.TextDim.copy(alpha = 0.25f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(progressOf(now)).background(DS.Accent))
                 }
-                Text(now?.title ?: "Live now", color = DS.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                val left = ((now.endMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1)
+                Text(if (left >= 60) "  ${left / 60}h ${left % 60}m left" else "  ${left}m left", color = DS.TextDim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        Spacer(Modifier.weight(1f))
         if (next != null) {
-            Spacer(Modifier.width(8.dp))
-            Column(
-                Modifier.width(240.dp).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color(0xBF3A1D37)).padding(horizontal = 16.dp),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-            ) {
-                Text("Next · ${fmtTime(next.startMs)}", color = DS.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(next.title, color = DS.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Next ${fmtTime(next.startMs)}  ", color = DS.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(next.title, color = DS.Text.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -363,9 +363,12 @@ fun HomeScreen(state: AppState) {
             // ---- Now & next on your channels ----
             if (HomeLayout.shows("favorites") && favChannels.isNotEmpty()) {
                 item(key = "nn-h") { SectionHeader("Now & next", "On your channels", onSeeAll = { state.tab = Tab.Guide }, modifier = Modifier.padding(horizontal = pad)) }
-                items(favChannels.distinctBy { it.streamId }.take(5), key = { "nn" + it.streamId }) { c ->
-                    NowNextStrip(c, nowOf(c), nextOf(c), onClick = { playLive(c, favChannels) },
-                        modifier = Modifier.padding(horizontal = pad).padding(bottom = 10.dp))
+                item(key = "nn-row") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = pad)) {
+                        items(favChannels.distinctBy { it.streamId }.take(12), key = { "nn" + it.streamId }) { c ->
+                            NowNextCard(c, nowOf(c), nextOf(c), onClick = { playLive(c, favChannels) })
+                        }
+                    }
                 }
             }
 
