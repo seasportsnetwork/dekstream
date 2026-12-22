@@ -65,6 +65,8 @@ jobs:
 
   release:
     needs: [build, ios, windows]
+    # The Shield build shouldn't wait on a Mac runner: publish even if the iPhone build couldn't run.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -76,7 +78,7 @@ jobs:
           mkdir out
           cp dl/DekTV/DekTV.apk out/DekTV.apk
           cp dl/DekTV/DekTV.apk out/DekStream.apk   # keeps the old download link working
-          cp dl/DekTV-ipa/DekTV.ipa out/DekTV.ipa
+          cp dl/DekTV-ipa/DekTV.ipa out/DekTV.ipa 2>/dev/null || echo 'No iPhone build this time'
           cp dl/DekTV-windows/* out/
           ls -la out
 
