@@ -361,12 +361,16 @@ suspend fun openSimilar(state: AppState, m: com.dekstream.tv.data.MetaPreview) {
     val repo = com.dekstream.tv.DekStreamApp.instance.repo
     fun norm(x: String) = com.dekstream.tv.data.Top10.displayName(x).lowercase().replace(Regex("[^a-z0-9]"), "")
     val want = norm(m.name)
-    if (repo != null && want.isNotBlank()) {
-        if (m.type == "movie") {
-            runCatching { repo.allVods() }.getOrNull()?.firstOrNull { norm(it.name) == want }?.let { state.push(Route.MovieDetail(it)); return }
-        } else {
-            runCatching { repo.allSeries() }.getOrNull()?.firstOrNull { norm(it.name) == want }?.let { state.push(Route.SeriesDetail(it)); return }
+    // Quick look in your provider's catalog (never more than ~2.5s, so the click always does something).
+    val local: Route? = if (repo == null || want.isBlank()) null else kotlinx.coroutines.withTimeoutOrNull(2500) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                if (m.type == "movie") repo.allVods().asSequence().filter { it.name.contains(m.name, ignoreCase = true) }
+                    .firstOrNull { norm(it.name) == want }?.let { Route.MovieDetail(it) }
+                else repo.allSeries().asSequence().filter { it.name.contains(m.name, ignoreCase = true) }
+                    .firstOrNull { norm(it.name) == want }?.let { Route.SeriesDetail(it) }
+            }.getOrNull()
         }
     }
-    state.push(Route.Title(m))
+    state.push(local ?: Route.Title(m))
 }
