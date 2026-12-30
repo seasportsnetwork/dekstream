@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SportsView: View {
     @EnvironmentObject var store: AppStore
-    @State private var league: League = League.all[0]
+    @State private var league: League? = nil   // nil = All leagues
     @State private var dayOffset = 0
     @State private var games: [Game] = []
     @State private var loading = false
@@ -26,7 +26,7 @@ struct SportsView: View {
                     } else if games.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: "calendar.badge.exclamationmark").font(.system(size: 40)).foregroundStyle(DS.dim)
-                            Text("No \(league.short) games \(dayOffset == 0 ? "today" : "on " + date.dayText)").font(.headline)
+                            Text("No \(league.map { $0.short + " " } ?? "")games \(dayOffset == 0 ? "today" : "on " + date.dayText)").font(.headline)
                             Text("Pick another day or league.").font(.subheadline).foregroundStyle(DS.dim)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 50)
@@ -55,8 +55,8 @@ struct SportsView: View {
             .refreshable { await load() }
             .navigationTitle("Sports")
             .glassBackdrop()
-            .task(id: "\(league.key)-\(dayOffset)") { await load() }
-            .task(id: "\(league.key)-\(dayOffset)-live") {
+            .task(id: "\(league?.key ?? "all")-\(dayOffset)") { await load() }
+            .task(id: "\(league?.key ?? "all")-\(dayOffset)-live") {
                 // Keep live scores fresh while the screen is open.
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 30_000_000_000)
@@ -64,13 +64,14 @@ struct SportsView: View {
                     if games.contains(where: \.isLive) { await load() }
                 }
             }
-            .onAppear { if !leagues.contains(league), let f = leagues.first { league = f } }
+            .onAppear { if let l = league, !leagues.contains(l) { league = nil } }
         }
     }
 
     private var leaguePicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                chip("All", on: league == nil) { league = nil; allFinals = false }
                 ForEach(leagues) { l in
                     Button { league = l; allFinals = false } label: {
                         Text(l.short).font(.subheadline.weight(.bold)).padding(.horizontal, 16).padding(.vertical, 9)
@@ -82,6 +83,15 @@ struct SportsView: View {
             }
             .padding(.horizontal)
         }
+    }
+
+    private func chip(_ title: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
+            Text(title).font(.subheadline.weight(.bold)).padding(.horizontal, 16).padding(.vertical, 9)
+                .background(on ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                .foregroundStyle(on ? Color(uiColor: .systemBackground) : .primary)
+        }
+        .buttonStyle(.plain)
     }
 
     /// Calendar strip: weekday over the date number, today marked.
@@ -122,7 +132,7 @@ struct SportsView: View {
                 }
                 VStack(spacing: 10) {
                     ForEach(list) { g in
-                        NavigationLink { GameDetailView(game: g) } label: { GlassScoreCard(game: g) }.buttonStyle(.plain)
+                        NavigationLink { GameDetailView(game: g) } label: { GlassScoreCard(game: g, showLeague: league == nil) }.buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal)
@@ -132,7 +142,20 @@ struct SportsView: View {
 
     private func load() async {
         loading = games.isEmpty
-        let g = await Sports.scoreboard(league, dates: Sports.day(date))
+        let picked = league.map { [$0] } ?? leagues
+        let day = Sports.day(date)
+        // Today also keeps yesterday's games that are still going past midnight.
+        let yesterday = dayOffset == 0 ? Sports.day(Calendar.current.date(byAdding: .day, value: -1, to: date) ?? date) : nil
+        let g = await withTaskGroup(of: [Game].self) { group -> [Game] in
+            for l in picked {
+                group.addTask { await Sports.scoreboard(l, dates: day) }
+                if let y = yesterday { group.addTask { await Sports.scoreboard(l, dates: y).filter(\.isLive) } }
+            }
+            var out: [Game] = []
+            for await part in group { out += part }
+            var seen = Set<String>()
+            return out.filter { seen.insert($0.key).inserted }.sorted { $0.start < $1.start }
+        }
         if !Task.isCancelled { games = g }
         loading = false
     }
@@ -227,6 +250,7 @@ struct FeaturedGameCard: View {
 /// Frosted score card: away and home with scores on the left, status and network on the right.
 struct GlassScoreCard: View {
     let game: Game
+    var showLeague = false
     @EnvironmentObject var store: AppStore
     var body: some View {
         HStack(spacing: 12) {
@@ -236,6 +260,9 @@ struct GlassScoreCard: View {
             VStack(spacing: 10) { line(game.away, vs: game.home); line(game.home, vs: game.away) }
             Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1).padding(.vertical, 4)
             VStack(alignment: .center, spacing: 6) {
+                if showLeague {
+                    Text(game.league.short).font(.caption2.weight(.heavy)).foregroundStyle(DS.dim)
+                }
                 if game.isLive {
                     HStack(spacing: 4) { Circle().fill(DS.live).frame(width: 6, height: 6); Text("LIVE").font(.caption2.weight(.heavy)).foregroundStyle(DS.live) }
                 }
