@@ -82,6 +82,39 @@ jobs:
           cp dl/DekTV-windows/* out/
           ls -la out
 
+      - name: AltStore source
+        run: |
+          if [ -f out/DekTV.ipa ]; then
+            SIZE=$(stat -c %s out/DekTV.ipa)
+            cat > out/altstore.json <<EOT
+          {
+            "name": "DekTV",
+            "identifier": "com.seasportsnetwork.dektv.source",
+            "subtitle": "DekTV for iPhone",
+            "apps": [{
+              "name": "DekTV",
+              "bundleIdentifier": "com.seasportsnetwork.dektv",
+              "developerName": "seasportsnetwork",
+              "localizedDescription": "Live TV, sports, movies and shows.",
+              "iconURL": "https://raw.githubusercontent.com/seasportsnetwork/dekstream/main/ios/DekTV/Assets.xcassets/AppIcon.appiconset/icon.png",
+              "tintColor": "E50914",
+              "versions": [{
+                "version": "3.0.${{ github.run_number }}",
+                "buildVersion": "${{ github.run_number }}",
+                "date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+                "downloadURL": "https://github.com/seasportsnetwork/dekstream/releases/download/v3.0.${{ github.run_number }}/DekTV.ipa",
+                "size": $SIZE,
+                "minOSVersion": "16.0"
+              }],
+              "appPermissions": { "entitlements": [], "privacy": {} }
+            }],
+            "news": []
+          }
+          EOT
+            sed -i 's/^          //' out/altstore.json
+            python3 -m json.tool out/altstore.json > /dev/null
+          fi
+
       - name: Release notes
         env:
           MSG: ${{ github.event.head_commit.message }}

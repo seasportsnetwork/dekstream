@@ -8,11 +8,18 @@ final class Updater: ObservableObject {
     @Published var available: Update?
     private var lastCheck = Date.distantPast
     private let skippedKey = "updateSkipped"
+    private let snoozeKey = "updateSnoozedUntil"
+
+    /// AltStore/SideStore source that always lists the newest DekTV.ipa.
+    static let altSource = "https://github.com/seasportsnetwork/dekstream/releases/latest/download/altstore.json"
+    static var altStoreURL: URL? {
+        URL(string: "altstore://source?url=" + (altSource.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? altSource))
+    }
 
     var currentBuild: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
 
     func check(force: Bool = false) async -> Update? {
-        guard force || Date().timeIntervalSince(lastCheck) > 6 * 3600 else { return nil }
+        guard force || Date().timeIntervalSince(lastCheck) > 3600 else { return nil }
         lastCheck = Date()
         guard let u = URL(string: "https://api.github.com/repos/seasportsnetwork/dekstream/releases?per_page=40") else { return nil }
         var req = URLRequest(url: u); req.setValue("DekTV iOS", forHTTPHeaderField: "User-Agent")
@@ -28,10 +35,16 @@ final class Updater: ObservableObject {
             return Update(id: build, version: tag.hasPrefix("ios-v") ? String(tag.dropFirst(5)) : String(tag.dropFirst(1)), url: url, notes: (r["body"] as? String) ?? "")
         }.max { $0.id < $1.id }
         guard let n = newest, n.id > currentBuild else { return nil }
-        if !force && UserDefaults.standard.integer(forKey: skippedKey) == n.id { return nil }
+        // "Later" only snoozes for a day, so you're reminded again.
+        if !force && UserDefaults.standard.integer(forKey: skippedKey) == n.id &&
+            Date().timeIntervalSince1970 < UserDefaults.standard.double(forKey: snoozeKey) { return nil }
         available = n
         return n
     }
 
-    func skip(_ u: Update) { UserDefaults.standard.set(u.id, forKey: skippedKey); available = nil }
+    func skip(_ u: Update) {
+        UserDefaults.standard.set(u.id, forKey: skippedKey)
+        UserDefaults.standard.set(Date().timeIntervalSince1970 + 24 * 3600, forKey: snoozeKey)
+        available = nil
+    }
 }

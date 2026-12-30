@@ -16,6 +16,8 @@ struct DekTVApp: App {
                 .preferredColorScheme(store.lightMode ? .light : .dark)
                 .tint(DS.accent)
                 .modifier(UpdatePrompt())
+                // onChange doesn't fire for the first launch, so check here too.
+                .task { _ = await Updater.shared.check() }
         }
         .onChange(of: phase) { p in
             if p == .active {
@@ -90,11 +92,14 @@ struct UpdatePrompt: ViewModifier {
     @ObservedObject private var up = Updater.shared
     @Environment(\.openURL) private var openURL
     func body(content: Content) -> some View {
-        content.alert(item: Binding(get: { up.available }, set: { if $0 == nil { up.available = nil } })) { u in
-            Alert(title: Text("DekTV \(u.version) is available"),
-                  message: Text("Download the new version, then install it the same way you installed DekTV."),
-                  primaryButton: .default(Text("Download")) { openURL(u.url); up.available = nil },
-                  secondaryButton: .cancel(Text("Later")) { up.skip(u) })
+        content.alert("DekTV \(up.available?.version ?? "") is available",
+                      isPresented: Binding(get: { up.available != nil }, set: { if !$0 { up.available = nil } }),
+                      presenting: up.available) { u in
+            if let alt = Updater.altStoreURL { Button("Update in AltStore") { openURL(alt); up.available = nil } }
+            Button("Download IPA") { openURL(u.url); up.available = nil }
+            Button("Later", role: .cancel) { up.skip(u) }
+        } message: { _ in
+            Text("In AltStore, open Browse → DekTV and tap Update. Using Sideloadly instead? Download the IPA and install it over the current app.")
         }
     }
 }

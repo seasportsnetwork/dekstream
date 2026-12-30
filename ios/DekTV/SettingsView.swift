@@ -81,6 +81,12 @@ struct SettingsView: View {
                 } label: {
                     SettingRow(icon: "arrow.down.circle.fill", color: .blue, title: "Check for updates", subtitle: updateStatus)
                 }
+                if let alt = Updater.altStoreURL {
+                    Link(destination: alt) {
+                        SettingRow(icon: "square.stack.3d.up.fill", color: .purple, title: "Add DekTV to AltStore",
+                                   subtitle: "One-tap updates from AltStore or SideStore")
+                    }
+                }
             } header: { SettingHeader("About") } footer: { Text("DekTV for iPhone. New versions are published on GitHub as DekTV.ipa.") }
         }
         .listStyle(.insetGrouped)
