@@ -142,10 +142,9 @@ fun HomeScreen(state: AppState) {
 
     // Today's games in the leagues you follow: live first, your teams first.
     val games by rememberLoad(leagueKeys, favTeams, scoreTick) {
-        val date = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
         val ls = leagueKeys.mapNotNull { app.sports.league(it) }.filter { !it.racing }
         kotlinx.coroutines.coroutineScope {
-            ls.map { l -> async { runCatching { app.sports.scoreboard(l, date) }.getOrDefault(emptyList()) } }.awaitAll()
+            ls.map { l -> async { runCatching { app.sports.scoreboardToday(l) }.getOrDefault(emptyList()) } }.awaitAll()
         }.flatten().filter { it.state != "post" || System.currentTimeMillis() - it.startMs < 4 * 3600_000L }
             .sortedWith(compareBy<Game>({ if (it.isLive) 0 else if (it.state == "pre") 1 else 2 }, { if (it.hasFavorite(favTeams)) 0 else 1 }, { it.startMs }))
     }

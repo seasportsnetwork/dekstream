@@ -156,7 +156,7 @@ fun SportsScreen(state: AppState) {
         val date = dayKey(dayOffset)
         coroutineScope {
             teamLeagues.map { l ->
-                async { l to app.sports.scoreboard(l, date).filter { g -> g.isLive && dayOffset == 0 || isOnDay(g.startMs, dayOffset) } }
+                async { l to (if (dayOffset == 0) app.sports.scoreboardToday(l) else app.sports.scoreboard(l, date)).filter { g -> g.isLive && dayOffset == 0 || isOnDay(g.startMs, dayOffset) } }
             }.awaitAll()
         }
     }

@@ -102,6 +102,22 @@ class SportsRepo(private val http: OkHttpClient) {
         return out.sortedWith(compareBy<Game>({ stateOrder(it.state) }, { it.startMs }))
     }
 
+    /**
+     * Today's games plus any from yesterday that are still going (a late game after midnight),
+     * so the Lakers at 12:30 AM don't disappear from Sports and Home.
+     */
+    suspend fun scoreboardToday(l: League): List<Game> = coroutineScope {
+        val fmt = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+        val now = java.util.Calendar.getInstance()
+        val today = async { scoreboard(l, fmt.format(now.time)) }
+        val y = (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+        val yesterday = async { runCatching { scoreboard(l, fmt.format(y.time)) }.getOrDefault(emptyList()) }
+        val t = today.await()
+        val ids = t.mapTo(HashSet()) { it.id }
+        (yesterday.await().filter { it.isLive && it.id !in ids } + t)
+            .sortedWith(compareBy<Game>({ stateOrder(it.state) }, { it.startMs }))
+    }
+
     /** All teams in a league (for picking favorites). */
     suspend fun teams(l: League): List<TeamInfo> {
         teamsCache[l.key]?.let { return it }
